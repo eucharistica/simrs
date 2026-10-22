@@ -127,6 +127,8 @@
                           <a href="{?=url([ADMIN,'vedika','asesmenigd',$value.status_lanjut,convertNorawat($value.no_rawat)])?}" class="btn btn-xs btn-danger" data-toggle="modal" data-target="#statusModal">Asesmen IGD</a>
                           <br><br>
                           {/if}
+                          <a href="#" class="btn btn-xs btn-primary js-cppt" data-toggle="modal" data-target="#cpptModal" data-no-rawat="{?=convertNorawat($value.no_rawat)?}"><i class="fa fa-file-text-o"></i> CPPT</a>
+                          <button type="button" class="btn btn-xs btn-success js-tindakan-ranap" data-no-rawat="{?=convertNorawat($value.no_rawat)?}"><i class="fa fa-medkit"></i> Tindakan</button><br><br>
                           {if: $value.kd_poli == 'IGDK' || $value.kd_poli == 'U0034'}
                           <a href="{?=url([ADMIN,'vedika','laporanbedah',$value.status_lanjut,convertNorawat($value.no_rawat)])?}" class="btn btn-xs btn-warning js-laporan-bedah"><i class="fa fa-medkit"></i> Laporan Bedah</a>
                           {/if}
@@ -229,6 +231,9 @@
                           {if: $value.radiology_expertise_missing}
                           <tr><td><span class="label label-danger"><i class="fa fa-exclamation-triangle"></i> Hasil Ekspertise Belum ada</span><br><br></td></tr>
                           {/if}
+                          {loop: $value.tte_documents as $tte}
+                          <tr><td><a class="label label-success js-tte-document" href="{?=url([ADMIN,'vedika','ttedocument',$tte.type,convertNorawat($value.no_rawat)])?}" aria-label="Buka {$tte.label}"><i class="fa fa-check-circle" aria-hidden="true"></i> {$tte.label}</a><br><br></td></tr>
+                          {/loop}
                           <tbody class="js-required-documents">
                           {loop: $value.required_document_alerts as $alert}
                           <tr><td><span class="label label-warning"><i class="fa fa-exclamation-triangle"></i> {$alert}</span><br><br></td></tr>
@@ -335,6 +340,7 @@ $( function() {
 $('.gallery').lightbox();
 </script>
 
+<div class="modal fade" id="tindakanRanapModal" tabindex="-1"><div class="modal-dialog modal-lg"><div class="modal-content"><div class="modal-header"><button class="close" data-dismiss="modal">&times;</button><h4 class="modal-title">Tambah Tindakan Rawat Inap</h4></div><div class="modal-body"><div class="row"><div class="col-sm-6"><label>Tanggal</label><input id="trTanggal" class="form-control tanggal"></div><div class="col-sm-6"><label>Jam</label><input id="trJam" class="form-control"></div></div><div class="form-group"><label>Cari tindakan</label><input id="trCari" class="form-control"><div id="trHasil"></div></div><div id="trDipilih" class="well well-sm">Belum ada tindakan.</div><div class="form-group"><label>Provider</label><select id="trProvider" class="form-control"><option value="">Pilih provider</option><option value="rawat_inap_dr">Dokter</option><option value="rawat_inap_pr">Perawat</option><option value="rawat_inap_drpr">Dokter &amp; Perawat</option></select></div><div class="row"><div class="col-sm-6"><input id="trDokter" class="form-control" placeholder="Kode dokter"></div><div class="col-sm-6"><input id="trNip" class="form-control" placeholder="NIP perawat"></div></div><button id="trSimpan" class="btn btn-primary m-t-md">Simpan Tindakan</button><div id="trMsg"></div></div></div></div></div>
 <script>
 (function(){
   var liveCodingContext = null;
@@ -415,4 +421,127 @@ $('.gallery').lightbox();
     });
   }
 })();
+</script>
+
+<div class="modal fade" id="cpptModal" tabindex="-1" role="dialog">
+  <div class="modal-dialog modal-xl" style="width:96%;max-width:1500px" role="document"><div class="modal-content">
+    <div class="modal-header"><button type="button" class="close" data-dismiss="modal">&times;</button><h4 class="modal-title"><i class="fa fa-file-text-o"></i> CPPT Rawat Inap</h4></div>
+    <div class="modal-body"><div id="cpptBody"><div class="text-center"><i class="fa fa-spinner fa-spin"></i> Memuat CPPT...</div></div></div>
+  </div></div>
+</div>
+<script>
+(function(){
+  function esc(v){return $('<div>').text(v==null?'':v).html();}
+  function render(no){
+    var u=mlite.url+'/'+mlite.admin+'/vedika/cppt/Ranap/'+encodeURIComponent(no)+'?t='+encodeURIComponent(mlite.token);
+    $.getJSON(u,function(r){
+      if(!r.ok){$('#cpptBody').html('<div class="alert alert-danger">'+esc(r.message||'Gagal memuat CPPT')+'</div>');return;}
+      var h='<div class="table-responsive"><table class="table table-bordered table-condensed"><thead><tr><th style="width:155px">Tanggal / Jam</th><th style="width:150px">Pembuat</th><th>SOAP dan Isi Pemeriksaan</th><th style="width:85px">Aksi</th></tr></thead><tbody>';
+      $.each(r.data||[],function(i,x){
+        h+='<tr data-tgl-perawatan="'+esc(x.tgl_perawatan)+'" data-jam-rawat="'+esc(x.jam_rawat)+'"><td>'+esc(x.tgl_perawatan)+'<br>'+esc(x.jam_rawat)+'</td><td>'+esc(x.nama||x.nik)+'</td><td>'+
+          '<div><b>S:</b> <textarea class="form-control input-sm cppt-field" data-field="keluhan">'+esc(x.keluhan)+'</textarea></div>'+
+          '<div><b>O:</b> <textarea class="form-control input-sm cppt-field" data-field="pemeriksaan">'+esc(x.pemeriksaan)+'</textarea></div>'+
+          '<div><b>A:</b> <textarea class="form-control input-sm cppt-field" data-field="penilaian">'+esc(x.penilaian)+'</textarea></div>'+
+          '<div><b>P:</b> <textarea class="form-control input-sm cppt-field" data-field="rtl">'+esc(x.rtl)+'</textarea></div></td><td><button type="button" class="btn btn-primary btn-xs js-save-cppt">Simpan</button><div class="cppt-save-msg small"></div></td></tr>';
+      });
+      h+='</tbody></table></div>'; $('#cpptBody').html(h||'<div class="alert alert-info">Belum ada CPPT.</div>');
+    }).fail(function(){ $('#cpptBody').html('<div class="alert alert-danger">Gagal memuat CPPT.</div>');});
+  }
+  $(document).off('click.cppt','.js-cppt').on('click.cppt','.js-cppt',function(e){e.preventDefault();$('#cpptModal').data('no-rawat',$(this).data('no-rawat')).modal('show');render($(this).data('no-rawat'));});
+  $(document).off('click.saveCppt','.js-save-cppt').on('click.saveCppt','.js-save-cppt',function(){
+    var b=$(this), tr=b.closest('tr'), p={no_rawat:$('#cpptModal').data('no-rawat'),tgl_perawatan:tr.attr('data-tgl-perawatan'),jam_rawat:tr.attr('data-jam-rawat')};
+    tr.find('.cppt-field').each(function(){p[$(this).data('field')]=$(this).val();}); b.prop('disabled',true);
+    $.post(mlite.url+'/'+mlite.admin+'/vedika/updatecppt?t='+encodeURIComponent(mlite.token),p).done(function(r){var ok=typeof r==='string'?JSON.parse(r).ok:r.ok;tr.find('.cppt-save-msg').text(ok?'Tersimpan':'Gagal menyimpan').toggleClass('text-success',ok).toggleClass('text-danger',!ok);}).fail(function(){tr.find('.cppt-save-msg').text('Gagal menyimpan').addClass('text-danger');}).always(function(){b.prop('disabled',false);});
+  });
+})();
+</script>
+
+<script>
+$(function(){
+  var base = function(){ return mlite.url + '/' + mlite.admin + '/vedika/'; };
+  var esc = function(v){ return $('<div>').text(v == null ? '' : v).html(); };
+  $(document).off('click.vedikaEarly', '.js-tindakan-ranap').on('click.vedikaEarly', '.js-tindakan-ranap', function(){ $('#tindakanRanapModal').modal('show'); });
+  var patientName = function($trigger){
+    var value = '';
+    $trigger.closest('tr').find('table tr').each(function(){
+      var label = $.trim($(this).children('td:first').text());
+      if (label.indexOf('Nama Pasien') === 0) value = $.trim($(this).children('td').eq(1).text()).replace(/^:\s*/, '');
+    });
+    return value || '-';
+  };
+  var configs = [
+    {modal:'#tindakanRalanModal', open:'.js-tindakan-ralan', search:'#rrCari', hasil:'#rrHasil', selected:'#rrDipilih', provider:'#rrProvider', doctor:'#rrDokter', nurse:'#rrNip', date:'#rrTanggal', time:'#rrJam', save:'#rrSimpan', msg:'#rrMsg', endpoint:'tindakanlayananralan', saveEndpoint:'savetindakanralan', prefix:'rr'},
+    {modal:'#tindakanRanapModal', open:'.js-tindakan-ranap', search:'#trCari', hasil:'#trHasil', selected:'#trDipilih', provider:'#trProvider', doctor:'#trDokter', nurse:'#trNip', date:'#trTanggal', time:'#trJam', save:'#trSimpan', msg:'#trMsg', endpoint:'tindakanlayanan', saveEndpoint:'savetindakanranap', prefix:'tr'}
+  ];
+  $('<style>.vedika-action-row{cursor:pointer}.vedika-action-row:focus,.vedika-action-row:hover{background:#eef7ff}.vedika-provider-option{display:block;width:100%;text-align:left;border:0;background:#fff;padding:6px 10px}.vedika-provider-option:hover,.vedika-provider-option:focus{background:#eef7ff}</style>').appendTo('head');
+  $.each(configs, function(_, c){
+    var $m=$(c.modal); if(!$m.length)return;
+    var shownEvent = 'shown' + '.bs.modal';
+    $(document).off(shownEvent, c.modal);
+    var $providerGroup=$(c.provider).closest('.form-group'), $providerRow=$(c.doctor).closest('.row');
+    if(!$m.find('.vedika-provider-fields').length)$providerGroup.add($providerRow).wrapAll('<div class="vedika-provider-fields"></div>');
+    var $providerFields=$m.find('.vedika-provider-fields'); $providerFields.hide();
+    $(c.doctor).attr('placeholder','Cari nama dokter'); $(c.nurse).attr('placeholder','Cari nama perawat');
+    var doctorCode='#'+c.prefix+'DokterCode', nurseCode='#'+c.prefix+'NipCode';
+    if(!$(doctorCode).length)$(c.doctor).after('<input type="hidden" id="'+c.prefix+'DokterCode">');
+    if(!$(nurseCode).length)$(c.nurse).after('<input type="hidden" id="'+c.prefix+'NipCode">');
+    if(!$m.find('.vedika-patient-info').length)$m.find('.modal-body').prepend('<div class="alert alert-info vedika-patient-info" role="status"></div>');
+    $(document).off('click.vedikaAction',c.open).on('click.vedikaAction',c.open,function(){
+      var $trigger=$(this), noRawat=$trigger.attr('data-no-rawat');
+      $m.data({noRawat:noRawat,items:[]}); $m.find('.vedika-patient-info').html('<strong>Pasien:</strong> '+esc(patientName($trigger))+' &nbsp; <strong>No. Rawat:</strong> '+esc(noRawat));
+      $m.find(c.date).val(moment().format('YYYY-MM-DD')); $m.find(c.time).val(moment().format('HH:mm:ss')); $m.find(c.search).val(''); $m.find(c.hasil).empty();
+      $m.find(c.provider).val(''); $m.find('.vedika-provider-results').remove(); $(c.doctor).val(''); $(c.nurse).val(''); $(doctorCode).val(''); $(nurseCode).val(''); $(c.doctor).closest('.col-sm-6').hide(); $(c.nurse).closest('.col-sm-6').hide(); $m.find(c.msg).empty(); $providerFields.hide(); renderSelected(); $m.modal('show');
+    });
+    $m.off(shownEvent).on(shownEvent+'.vedikaAction',function(){if($.fn.datetimepicker&&!$(c.time).data('DateTimePicker'))$(c.time).datetimepicker({format:'HH:mm:ss',useCurrent:false,showClear:true,showClose:true});});
+    function renderSelected(){
+      var items=$m.data('items')||[];
+      if(!items.length){$m.find(c.selected).html('<div class="text-muted">Belum ada tindakan yang dipilih.</div>');$providerFields.hide();return;}
+      $providerFields.show(); var html='';
+      $.each(items,function(i,x){html+='<div class="well well-sm" style="margin:4px 0"><strong>'+esc(x.nama)+'</strong> <small class="text-muted">('+esc(x.kode)+' | Rp. '+esc(x.tarif)+')</small><button type="button" class="close vedika-remove-action" data-index="'+i+'" aria-label="Hapus tindakan">&times;</button></div>';});
+      $m.find(c.selected).html(html);
+    }
+    function addItem(x){var items=$m.data('items')||[];if(!items.some(function(i){return i.kode===x.kode;})){items.push(x);$m.data('items',items);}renderSelected();$m.find(c.search).val('').focus();$m.find(c.hasil).empty();}
+    $(document).off('keyup',c.search).on('keyup.vedikaAction',c.search,function(){
+      var q=$.trim(this.value);if(q.length<2){$m.find(c.hasil).empty();return;}
+      $.post(base()+c.endpoint+'?t='+encodeURIComponent(mlite.token),{query:q},function(r){
+        var html='<div class="panel panel-default" style="margin-top:4px"><table class="table table-condensed table-hover" style="margin:0"><thead><tr><th>ID Tindakan</th><th>Nama Tindakan</th><th>Tarif Tindakan</th></tr></thead><tbody>';
+        $.each(r.data||[],function(i,x){html+='<tr class="vedika-action-row" tabindex="0" role="button" data-kode="'+esc(x.kd_jenis_prw)+'" data-nama="'+esc(x.nm_perawatan)+'" data-tarif="'+esc(x.total_byrdrpr||0)+'"><td>'+esc(x.kd_jenis_prw)+'</td><td>'+esc(x.nm_perawatan)+'</td><td>Rp. '+esc(x.total_byrdrpr||0)+'</td></tr>';});
+        html+='</tbody></table></div>'; $m.find(c.hasil).html(html);
+      },'json');
+    });
+    $m.off('click','.vedika-action-row').on('click.vedikaAction','.vedika-action-row',function(){addItem({kode:$(this).attr('data-kode'),nama:$(this).attr('data-nama'),tarif:$(this).attr('data-tarif')});});
+    $m.off('keydown','.vedika-action-row').on('keydown.vedikaAction','.vedika-action-row',function(e){if(e.key==='Enter'||e.key===' '){e.preventDefault();$(this).trigger('click');}});
+    $m.off('click','.vedika-remove-action').on('click.vedikaAction','.vedika-remove-action',function(){var items=$m.data('items')||[];items.splice(parseInt($(this).attr('data-index'),10),1);$m.data('items',items);renderSelected();});
+    $(document).off('change',c.provider).on('change.vedikaAction',c.provider,function(){
+      var v=$(this).val(), isDoctor=v==='rawat_inap_dr'||v==='rawat_inap_drpr', isNurse=v==='rawat_inap_pr'||v==='rawat_inap_drpr';
+      $(c.doctor).closest('.col-sm-6').toggle(isDoctor); $(c.nurse).closest('.col-sm-6').toggle(isNurse);
+      if(!isDoctor){$(c.doctor).val('');$(doctorCode).val('');} if(!isNurse){$(c.nurse).val('');$(nurseCode).val('');}
+    });
+    function providerSearch(input,type,codeInput){
+      $(document).off('keyup',input).on('keyup.vedikaAction',input,function(){
+        var $input=$(this),q=$.trim($input.val());$input.next('.vedika-provider-results').remove();if(q.length<2)return;
+        $.post(base()+'tindakanprovider?t='+encodeURIComponent(mlite.token),{query:q},function(r){
+          var arr=type==='doctor'?(r.dokter||[]):(r.petugas||[]),html='<div class="vedika-provider-results panel panel-default" style="margin-top:4px">';
+          $.each(arr,function(i,x){var code=type==='doctor'?x.kd_dokter:x.nip,name=type==='doctor'?x.nm_dokter:x.nama;html+='<button type="button" class="vedika-provider-option" data-code="'+esc(code)+'">'+esc(name)+'</button>';});
+          html+='</div>'; $input.after(html);
+        },'json');
+      });
+    }
+    providerSearch(c.doctor,'doctor',doctorCode); providerSearch(c.nurse,'nurse',nurseCode);
+    $m.off('click','.vedika-provider-option').on('click.vedikaAction','.vedika-provider-option',function(){
+      var $input=$(this).closest('.vedika-provider-results').prev('input'),code=$(this).attr('data-code');$input.val($(this).text());$input.next('.vedika-provider-results').remove();
+      $input.attr('id')===c.doctor.substring(1)?$(doctorCode).val(code):$(nurseCode).val(code);
+    });
+    $(document).off('click',c.save).on('click.vedikaAction',c.save,function(){
+      var items=$m.data('items')||[],provider=$m.find(c.provider).val(),doctor=$(doctorCode).val(),nurse=$(nurseCode).val(),payload={no_rawat:$m.data('noRawat'),items:JSON.stringify(items),provider:provider,kd_dokter:doctor||$m.find(c.doctor).val(),nip:nurse||$m.find(c.nurse).val(),tgl_perawatan:$m.find(c.date).val(),jam_rawat:$m.find(c.time).val()},$button=$(this);
+      if(!items.length||!provider){$m.find(c.msg).html('<div class="alert alert-warning">Pilih minimal satu tindakan dan provider.</div>');return;}
+      if(provider.indexOf('_dr')>=0&&!doctor&&!$m.find(c.doctor).val()){$m.find(c.msg).html('<div class="alert alert-warning">Pilih nama dokter.</div>');return;}
+      if((provider==='rawat_inap_pr'||provider==='rawat_inap_drpr')&&!nurse&&!$m.find(c.nurse).val()){$m.find(c.msg).html('<div class="alert alert-warning">Pilih nama perawat.</div>');return;}
+      $button.prop('disabled',true); $.post(base()+c.saveEndpoint+'?t='+encodeURIComponent(mlite.token),payload,function(r){
+        $m.find(c.msg).html(r.ok?'<div class="alert alert-success">Tindakan berhasil disimpan.</div>':'<div class="alert alert-danger">'+esc(r.message||'Gagal menyimpan tindakan.')+'</div>');
+        if(r.ok){$m.data('items',[]);renderSelected();}
+      },'json').fail(function(){$m.find(c.msg).html('<div class="alert alert-danger">Gagal menghubungi server.</div>');}).always(function(){$button.prop('disabled',false);});
+    });
+  });
+});
 </script>

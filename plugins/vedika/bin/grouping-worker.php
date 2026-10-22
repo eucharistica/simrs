@@ -63,7 +63,6 @@ register_shutdown_function(function () use (
     $fatalMemoryReserve = null;
     try {
         $pdoLog = $vedika->getVedikaLogPdo();
-        $pdoMain = $core->db()->pdo();
         $processingMessage = 'Diproses oleh ' . substr($workerId, 0, 120);
         $isFatal = $lastError && in_array($lastError['type'], $fatalTypes, true);
         $fatalMessage = $isFatal
@@ -80,14 +79,19 @@ register_shutdown_function(function () use (
         );
         $recover->execute([$fatalMessage, $processingMessage]);
 
-        $rollback = $pdoMain->prepare(
-            "DELETE v FROM mlite_vedika v
-             INNER JOIN `" . DBLOGNAME . "`.mlite_vedika_grouping_queue_log q
-                ON q.no_rawat = v.no_rawat AND q.nosep = v.nosep
-             WHERE q.status = 'failed' AND q.message = ?
-               AND v.status = q.target_status"
+        $failedJobs = $pdoLog->prepare(
+            "SELECT no_rawat, nosep, target_status
+             FROM mlite_vedika_grouping_queue_log
+             WHERE status = 'failed' AND message = ?"
         );
-        $rollback->execute([$fatalMessage]);
+        $failedJobs->execute([$fatalMessage]);
+        foreach ($failedJobs->fetchAll(PDO::FETCH_ASSOC) as $failedJob) {
+            $vedika->rollbackFailedGroupingStatus(
+                $failedJob['no_rawat'],
+                $failedJob['nosep'],
+                $failedJob['target_status']
+            );
+        }
     } catch (Throwable $shutdownError) {
         fwrite(STDERR, 'Gagal memulihkan job grouping: '
             . $shutdownError->getMessage() . PHP_EOL);

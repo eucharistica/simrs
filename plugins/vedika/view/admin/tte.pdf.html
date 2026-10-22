@@ -1,0 +1,127 @@
+<style>
+  .tte-pdf-page { font-family: DejaVu Sans, Arial, sans-serif; font-size: 8.6pt; line-height: 1.15; color: #172f49; }
+  .tte-pdf-header { background: #1f5f9f; color: #ffffff; padding: 8px 12px; }
+  .tte-pdf-header-title { font-size: 14pt; font-weight: bold; }
+  .tte-pdf-header-subtitle { font-size: 8pt; padding-top: 2px; }
+  .tte-pdf-card { border: 1px solid #d7e1eb; margin-top: 7px; }
+  .tte-pdf-card-title { background: #edf3f8; color: #194f84; font-size: 9.5pt; font-weight: bold; padding: 5px 8px; border-bottom: 1px solid #d7e1eb; }
+  .tte-pdf-table { width: 100%; border-collapse: collapse; }
+  .tte-pdf-table td { padding: 3px 6px; vertical-align: top; border-bottom: 1px solid #edf1f5; }
+  .tte-pdf-table tr:last-child td { border-bottom: 0; }
+  .tte-pdf-label { width: 19%; color: #52677d; font-weight: bold; }
+  .tte-pdf-value { width: 31%; }
+  .tte-pdf-note { margin: 7px; padding: 6px 8px; background: #fff7df; border-left: 3px solid #d99400; color: #624600; }
+  .tte-pdf-decision { margin: 7px; padding: 6px 8px; background: #edf7ee; border: 1px solid #b9ddbe; color: #1d6728; }
+  .tte-pdf-signature { width: 38%; margin: 8px 0 0 auto; text-align: center; border: 1px dashed #8ca5bd; padding: 6px; page-break-inside: avoid; }
+  .tte-pdf-signature img { width: 72px; height: 72px; }
+  .tte-pdf-signature-name { font-size: 9.5pt; font-weight: bold; padding-top: 3px; }
+  .tte-pdf-small { color: #5a6f84; font-size: 7pt; }
+</style>
+
+{loop: $tte_aps_documents as $tte_doc}
+<fieldset class="tte-pdf-page" style="page-break-before:always;border:0;padding:0;margin:0;">
+  <table class="tte-pdf-table tte-pdf-header">
+    <tr>
+      <td style="border:0;color:#fff;">
+        <div class="tte-pdf-header-title">{$tte_doc.document_title}</div>
+        <div class="tte-pdf-header-subtitle">{$settings.nama_instansi}</div>
+      </td>
+      <td style="border:0;color:#fff;text-align:right;width:34%;">
+        <b>No. Surat:</b> {$tte_doc.no_surat}<br>
+        <b>Tanggal:</b> {$tte_doc.tanggal_surat} {$tte_doc.jam}
+      </td>
+    </tr>
+  </table>
+
+  <div class="tte-pdf-card">
+    <div class="tte-pdf-card-title">Identitas Pasien</div>
+    <table class="tte-pdf-table">
+      <tr><td class="tte-pdf-label">No. Rawat</td><td class="tte-pdf-value">{$tte_doc.no_rawat}</td><td class="tte-pdf-label">No. Rekam Medis</td><td class="tte-pdf-value">{$tte_doc.no_rkm_medis}</td></tr>
+      <tr><td class="tte-pdf-label">Nama Pasien</td><td class="tte-pdf-value">{$tte_doc.nm_pasien}</td><td class="tte-pdf-label">Tanggal Lahir</td><td class="tte-pdf-value">{$tte_doc.tgl_lahir}</td></tr>
+      <tr><td class="tte-pdf-label">Jenis Kelamin</td><td class="tte-pdf-value">{$tte_doc.jk_pasien}</td><td class="tte-pdf-label">Alamat</td><td class="tte-pdf-value">{$tte_doc.alamat_pasien}</td></tr>
+      <tr><td class="tte-pdf-label">Dokter</td><td colspan="3">{$tte_doc.nm_dokter}</td></tr>
+    </table>
+  </div>
+
+  <div class="tte-pdf-card">
+    <div class="tte-pdf-card-title">Pernyataan Atas Permintaan Sendiri</div>
+    <div class="tte-pdf-note">Pasien/keluarga menyatakan memilih pulang atas permintaan sendiri setelah menerima penjelasan mengenai kondisi pasien dan kelanjutan terapi.</div>
+    <table class="tte-pdf-table">
+      <tr><td class="tte-pdf-label">Keputusan</td><td>{$tte_doc.acc_aps}</td></tr>
+      <tr><td class="tte-pdf-label">Alasan</td><td>{$tte_doc.Alasan}</td></tr>
+    </table>
+  </div>
+
+  <div class="tte-pdf-card">
+    <div class="tte-pdf-card-title">Pihak yang Menyatakan</div>
+    <table class="tte-pdf-table">
+      <tr><td class="tte-pdf-label">Hubungan</td><td class="tte-pdf-value">{$tte_doc.hubungan}</td><td class="tte-pdf-label">Nama</td><td class="tte-pdf-value">{$tte_doc.Nama_kel}</td></tr>
+      <tr><td class="tte-pdf-label">Umur</td><td class="tte-pdf-value">{$tte_doc.Umur_kel}</td><td class="tte-pdf-label">Jenis Kelamin</td><td class="tte-pdf-value">{$tte_doc.JK}</td></tr>
+      <tr><td class="tte-pdf-label">No. Identitas</td><td colspan="3">{$tte_doc.No_ktp}</td></tr>
+      <tr><td class="tte-pdf-label">Alamat</td><td colspan="3">{$tte_doc.Alamat}</td></tr>
+    </table>
+  </div>
+
+  <div class="tte-pdf-signature">
+    <div class="tte-pdf-small"><b>Pasien / Keluarga Pasien</b></div>
+    {if: $tte_doc.qr_code}<img src="{$tte_doc.qr_code}" alt="QR verifikasi TTE">{/if}
+    <div class="tte-pdf-signature-name">{$tte_doc.signer_name}</div>
+  </div>
+</fieldset>
+{/loop}
+
+{loop: $tte_ic_documents as $tte_doc}
+<fieldset class="tte-pdf-page" style="page-break-before:always;border:0;padding:0;margin:0;">
+  <table class="tte-pdf-table tte-pdf-header">
+    <tr>
+      <td style="border:0;color:#fff;">
+        <div class="tte-pdf-header-title">{$tte_doc.document_title}</div>
+        <div class="tte-pdf-header-subtitle">{$settings.nama_instansi}</div>
+      </td>
+      <td style="border:0;color:#fff;text-align:right;width:34%;">
+        <b>No. Surat:</b> {$tte_doc.no_surat}<br>
+        <b>Tanggal:</b> {$tte_doc.tanggal_surat} {$tte_doc.jam}
+      </td>
+    </tr>
+  </table>
+
+  <div class="tte-pdf-card">
+    <div class="tte-pdf-card-title">Identitas Pasien</div>
+    <table class="tte-pdf-table">
+      <tr><td class="tte-pdf-label">No. Rawat</td><td class="tte-pdf-value">{$tte_doc.no_rawat}</td><td class="tte-pdf-label">No. Rekam Medis</td><td class="tte-pdf-value">{$tte_doc.no_rkm_medis}</td></tr>
+      <tr><td class="tte-pdf-label">Nama Pasien</td><td class="tte-pdf-value">{$tte_doc.nm_pasien}</td><td class="tte-pdf-label">Tanggal Lahir</td><td class="tte-pdf-value">{$tte_doc.tgl_lahir}</td></tr>
+      <tr><td class="tte-pdf-label">Jenis Kelamin</td><td class="tte-pdf-value">{$tte_doc.jk_pasien}</td><td class="tte-pdf-label">Alamat</td><td class="tte-pdf-value">{$tte_doc.alamat_pasien}</td></tr>
+      <tr><td class="tte-pdf-label">Dokter</td><td colspan="3">{$tte_doc.nm_dokter}</td></tr>
+    </table>
+  </div>
+
+  <div class="tte-pdf-card">
+    <div class="tte-pdf-card-title">Informasi Tindakan Kedokteran</div>
+    <table class="tte-pdf-table">
+      <tr><td class="tte-pdf-label">Diagnosis Kerja</td><td class="tte-pdf-value">{$tte_doc.DiagnosaKerja}</td><td class="tte-pdf-label">Diagnosis Banding</td><td class="tte-pdf-value">{$tte_doc.DiagnosaBanding}</td></tr>
+      <tr><td class="tte-pdf-label">Kondisi Pasien</td><td class="tte-pdf-value">{$tte_doc.KondisiPasien}</td><td class="tte-pdf-label">Tindakan Kedokteran</td><td class="tte-pdf-value">{$tte_doc.TindakanKedokteran}</td></tr>
+      <tr><td class="tte-pdf-label">Tata Cara</td><td class="tte-pdf-value">{$tte_doc.TataCara}</td><td class="tte-pdf-label">Tujuan</td><td class="tte-pdf-value">{$tte_doc.Tujuan}</td></tr>
+      <tr><td class="tte-pdf-label">Risiko/Komplikasi</td><td class="tte-pdf-value">{$tte_doc.Komplikasi}</td><td class="tte-pdf-label">Prognosis</td><td class="tte-pdf-value">{$tte_doc.Prognosis}</td></tr>
+      <tr><td class="tte-pdf-label">Alternatif</td><td class="tte-pdf-value">{$tte_doc.Alternatif}</td><td class="tte-pdf-label">Kemungkinan Keberhasilan</td><td class="tte-pdf-value">{$tte_doc.Kemungkinan}</td></tr>
+      <tr><td class="tte-pdf-label">Jika Tidak Dilakukan</td><td class="tte-pdf-value">{$tte_doc.Kemungkinan1}</td><td class="tte-pdf-label">Pemberi Informasi</td><td class="tte-pdf-value">{$tte_doc.nm_petugas}</td></tr>
+      <tr><td class="tte-pdf-label">Saksi Petugas</td><td colspan="3">{$tte_doc.nm_saksi}</td></tr>
+    </table>
+  </div>
+
+  <div class="tte-pdf-card">
+    <div class="tte-pdf-card-title">Persetujuan atau Penolakan</div>
+    <div class="tte-pdf-decision"><b>{$tte_doc.status_ic}</b> &nbsp; - &nbsp; Konfirmasi pemahaman: {$tte_doc.acc_ic}</div>
+    <table class="tte-pdf-table">
+      <tr><td class="tte-pdf-label">Hubungan</td><td class="tte-pdf-value">{$tte_doc.hubungan}</td><td class="tte-pdf-label">Nama</td><td class="tte-pdf-value">{$tte_doc.Nama}</td></tr>
+      <tr><td class="tte-pdf-label">Umur</td><td colspan="3">{$tte_doc.Umur}</td></tr>
+      <tr><td class="tte-pdf-label">Alamat</td><td colspan="3">{$tte_doc.Alamat}</td></tr>
+    </table>
+  </div>
+
+  <div class="tte-pdf-signature">
+    <div class="tte-pdf-small"><b>Pasien / Keluarga Pasien</b></div>
+    {if: $tte_doc.qr_code}<img src="{$tte_doc.qr_code}" alt="QR verifikasi TTE">{/if}
+    <div class="tte-pdf-signature-name">{$tte_doc.signer_name}</div>
+  </div>
+</fieldset>
+{/loop}

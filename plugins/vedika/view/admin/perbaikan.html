@@ -114,6 +114,9 @@
                           {elseif: $value.status_lanjut == 'Ralan'}
                             <a href="{?=url([ADMIN,'vedika','asesmenpoli',$value.status_lanjut,convertNorawat($value.no_rawat)])?}" class="btn btn-xs btn-danger" data-toggle="modal" data-target="#statusModal">SOAP Poli</a><br><br>
                           {/if}
+                          {if: $value.kd_poli == 'IGDK' || $value.kd_poli == 'U0034'}
+                            <a href="{?=url([ADMIN,'vedika','laporanbedah',$value.status_lanjut,convertNorawat($value.no_rawat)])?}" class="btn btn-xs btn-warning js-laporan-bedah" data-toggle="modal" data-target="#laporanBedahModal"><i class="fa fa-medkit"></i> Laporan Bedah</a><br><br>
+                          {/if}
                         </td>
       									<td>
                           <table>
@@ -186,6 +189,9 @@
                         </td>
                         <td>
                           <table>
+                            {loop: $value.tte_documents as $tte}
+                            <tr><td><a class="label label-success js-tte-document" href="{?=url([ADMIN,'vedika','ttedocument',$tte.type,convertNorawat($value.no_rawat)])?}" aria-label="Buka {$tte.label}"><i class="fa fa-check-circle" aria-hidden="true"></i> {$tte.label}</a><br><br></td></tr>
+                            {/loop}
                             <tbody class="js-required-documents">
                             {loop: $value.required_document_alerts as $alert}<tr><td><span class="label label-warning"><i class="fa fa-exclamation-triangle"></i> {$alert}</span><br><br></td></tr>{/loop}
                             </tbody>
@@ -198,11 +204,13 @@
                             {/if}
                             {loop: $value.berkas_digital as $data}
                             <tr>
-                              <td>- <a href="{?=url(WEBAPPS_URL)?}/berkasrawat/{$data.lokasi_file}" class="gallery">{$data.nama}</a> <button class="btn btn-danger btn-xs fa fa-trash hapus_berkas" data-no_rawat={?=convertNorawat($value.no_rawat)?} data-nama_file="{?=basename($data.lokasi_file, '.'.pathinfo($data.lokasi_file)["extension"])?}"></button></td>
+                              <td>- <a href="{?=url(WEBAPPS_URL)?}/berkasrawat/{$data.lokasi_file}" class="gallery">{$data.nama}</a></td>
                             </tr>
                             {/loop}
                             {if: $value.status_lanjut == 'Ralan'}
                             <tr><td><br><br><a href="{?=url([ADMIN,'vedika','resume',$value.status_lanjut,convertNorawat($value.no_rawat)])?}" class="btn btn-xs btn-danger" data-toggle="modal" data-target="#statusModal">Resume</a></td></tr>
+                            {else}
+                            <tr><td><br><br><a href="{?=url([ADMIN,'vedika','resume',$value.status_lanjut,convertNorawat($value.no_rawat)])?}" class="btn btn-xs btn-warning" data-toggle="modal" data-target="#statusModal">Resume Pulang</a></td></tr>
                             {/if}
                           </table>
                         </td>
@@ -236,6 +244,9 @@
 </div>
 <div class="modal fade" id="labHistoryModal" tabindex="-1" role="dialog">
   <div class="modal-dialog modal-lg" style="width:1050px;" role="document"><div class="modal-content">...</div></div>
+</div>
+<div class="modal fade" id="laporanBedahModal" tabindex="-1" role="dialog">
+  <div class="modal-dialog modal-lg" role="document"><div class="modal-content">...</div></div>
 </div>
 <div class="modal fade" id="riwayatModal" tabindex="-1" role="dialog">
     <div class="modal-dialog modal-full" role="document">
@@ -317,6 +328,17 @@ $(document).off('click.vedikaLabHistory', 'a[href*="/vedika/labhistory/"]').on('
   $('.gallery').lightbox();
 </script>
 <script type="text/javascript">
+$(document).off('click.laporanBedahPerbaikan', '.js-laporan-bedah').on('click.laporanBedahPerbaikan', '.js-laporan-bedah', function(e){
+  e.preventDefault();
+  var $modal = $('#laporanBedahModal'), $content = $modal.find('.modal-content'), url = $(this).attr('href');
+  $content.html('<div class="modal-body text-center"><i class="fa fa-spinner fa-spin"></i> Memuat laporan bedah...</div>');
+  $content.load(url + (url.indexOf('?') >= 0 ? '&' : '?') + 't=' + encodeURIComponent(mlite.token), function(response, status){
+    if (status === 'error') $content.html('<div class="modal-body"><div class="alert alert-danger">Form laporan bedah gagal dimuat.</div></div>');
+    $modal.modal('show');
+  });
+  return false;
+});
+
   // ketika tombol hapus ditekan
   $("#display").on("click",".hapus_vedika", function(event){
     var baseURL = mlite.url + '/' + mlite.admin;
@@ -328,25 +350,6 @@ $(document).off('click.vedikaLabHistory', 'a[href*="/vedika/labhistory/"]').on('
       // ketika ditekan tombol ok
       if (result){
         window.open(baseURL + '/vedika/hapus/' + no_sep + '?t=' + mlite.token, '_blank');
-      }
-    });
-    event.stopPropagation();
-    return false;
-  });
-</script>
-<script type="text/javascript">
-  // ketika tombol hapus ditekan
-  $("#display").on("click",".hapus_berkas", function(event){
-    var baseURL = mlite.url + '/' + mlite.admin;
-    event.preventDefault();
-    var url = baseURL + '/vedika/hapusberkas?t=' + mlite.token;
-    var no_rawat = $(this).attr("data-no_rawat");
-    var nama_file = $(this).attr("data-nama_file");
-
-    bootbox.confirm("Apakah Anda yakin ingin menghapus data ini?", function(result){
-      // ketika ditekan tombol ok
-      if (result){
-        window.open(baseURL + '/vedika/hapusberkas/' + no_rawat + '/' + nama_file + '?t=' + mlite.token, '_blank');
       }
     });
     event.stopPropagation();

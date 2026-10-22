@@ -61,6 +61,41 @@ $stopRequested = false;
 $watchdogTriggered = false;
 $fatalMemoryReserve = str_repeat('R', 2 * 1024 * 1024);
 
+// Retensi dijalankan maksimal sekali per hari walaupun Supervisor menjalankan
+// banyak worker dan me-restart proses secara berkala. flock mencegah dua worker
+// melakukan scan/hapus pada saat yang sama.
+$retentionMarker = $templateCacheDir . '/vedika-pdf-retention.last-run';
+$retentionHandle = @fopen($retentionMarker, 'c+');
+if ($retentionHandle && @flock($retentionHandle, LOCK_EX | LOCK_NB)) {
+    $lastRetentionRun = trim((string) stream_get_contents($retentionHandle));
+    $lastRetentionTimestamp = ctype_digit($lastRetentionRun) ? (int) $lastRetentionRun : 0;
+    if ($lastRetentionTimestamp < time() - 86400) {
+        try {
+            $retentionMonths = max(1, (int) (getenv('MLITE_PDF_RETENTION_MONTHS') ?: 2));
+            $retentionResult = $vedika->runPDFKlaimRetention($retentionMonths);
+            fwrite(STDOUT, json_encode([
+                'time' => date('Y-m-d H:i:s'),
+                'worker' => $workerId,
+                'retention' => $retentionResult
+            ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) . PHP_EOL);
+
+            // Catat waktu hanya setelah proses selesai. Jika terjadi exception,
+            // restart worker berikutnya boleh mencoba lagi.
+            rewind($retentionHandle);
+            ftruncate($retentionHandle, 0);
+            fwrite($retentionHandle, (string) time());
+            fflush($retentionHandle);
+        } catch (Throwable $retentionError) {
+            fwrite(STDERR, 'Retensi PDF Vedika gagal: '
+                . $retentionError->getMessage() . PHP_EOL);
+        }
+    }
+    @flock($retentionHandle, LOCK_UN);
+}
+if (is_resource($retentionHandle)) {
+    fclose($retentionHandle);
+}
+
 // Supervisor stop/restart mengirim SIGTERM. Tangkap sinyal agar job aktif
 // diselesaikan dulu, lalu worker keluar dengan rapi sebelum Supervisor start lagi.
 if (function_exists('pcntl_async_signals') && function_exists('pcntl_signal')) {

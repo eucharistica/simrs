@@ -3463,6 +3463,9 @@
   </fieldset>
   {/if}
 
+  <!-- Formulir APS dan Informed Consent bertanda tangan elektronik -->
+  {include: ../plugins/vedika/view/admin/tte.pdf.html}
+
   <!-- Berkas Digital -->
   {if: $berkas_digital}
   <br><br><br>
@@ -3624,15 +3627,19 @@
       <tr align='center'>
         <td valign='top' width='10%' bgcolor='#FFFAF8'>Gambar Radiologi</td>
       </tr>   
-        <tr>
-        {loop: $pacs.Instances}    
+      {loop: $pacs.Instances}
+      <tr>
         <td>
-          <a href="https://dicom.rsudmatraman.my.id/web-viewer/app/viewer.html?series={$value.ID}" target="_blank"><img class="img-responsive" src="https://dicom.rsudmatraman.my.id/instances/{$value.Instances[0]}/rendered/?width=1110"></a>
-          <a href="https://dicom.rsudmatraman.my.id/web-viewer/app/viewer.html?series={$value.ID}" target="_blank"><img class="img-responsive" src="https://dicom.rsudmatraman.my.id/instances/{$value.Instances[1]}/rendered/?width=1110"></a>
-          Deskripsi: {$value.MainDicomTags.BodyPartExamined} - {$value.MainDicomTags.AcquisitionDeviceProcessingDescription}<br>  
+          <a href="https://dicom.rsudmatraman.my.id/web-viewer/app/viewer.html?series={$value.ID}" target="_blank">
+            <img class="img-responsive" src="https://dicom.rsudmatraman.my.id/instances/{$value.Instances[0]}/rendered/?width=1110" style="display:block;width:100%;height:auto;">
+          </a>
+          <a href="https://dicom.rsudmatraman.my.id/web-viewer/app/viewer.html?series={$value.ID}" target="_blank">
+            <img class="img-responsive" src="https://dicom.rsudmatraman.my.id/instances/{$value.Instances[1]}/rendered/?width=1110" style="display:block;width:100%;height:auto;margin-top:4px;">
+          </a>
+          Deskripsi: {$value.MainDicomTags.BodyPartExamined} - {$value.MainDicomTags.AcquisitionDeviceProcessingDescription}<br>
         </td>
-        {/loop}
-        </tr>
+      </tr>
+      {/loop}
     </table>
     <table width="100%" border="1" align="center" cellpadding="3px" cellspacing="0" class="tbl_form">
       <tr align='center'>

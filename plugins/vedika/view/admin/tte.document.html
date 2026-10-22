@@ -1,0 +1,110 @@
+<div class="modal-header vedika-tte-header">
+  <button type="button" class="close" data-dismiss="modal" aria-label="Tutup">
+    <span aria-hidden="true">&times;</span>
+  </button>
+  <h4 class="modal-title" id="vedikaTteDocumentModalTitle"><i class="fa fa-file-text-o" aria-hidden="true"></i> {$document_title}</h4>
+</div>
+<div class="modal-body vedika-tte-body">
+  {if: empty($documents)}
+  <div class="alert alert-warning" role="alert">
+    Dokumen bertanda tangan elektronik tidak ditemukan atau belum lengkap.
+  </div>
+  {else}
+  {loop: $documents as $document}
+  <article class="vedika-tte-document">
+    <header class="vedika-tte-document-heading">
+      <div>
+        <span class="label label-success"><i class="fa fa-check-circle" aria-hidden="true"></i> TTE tersedia</span>
+        <h3>{$document_title}</h3>
+      </div>
+      <dl class="vedika-tte-meta">
+        <dt>No. Surat</dt><dd>{$document.no_surat}</dd>
+        <dt>Tanggal</dt><dd>{$document.tanggal_surat} {$document.jam}</dd>
+      </dl>
+    </header>
+
+    <section class="vedika-tte-section" aria-labelledby="tte-patient-{$document.no_surat}">
+      <h4 id="tte-patient-{$document.no_surat}">Identitas Pasien</h4>
+      <dl class="vedika-tte-grid">
+        <dt>No. Rawat</dt><dd>{$document.no_rawat}</dd>
+        <dt>No. Rekam Medis</dt><dd>{$document.no_rkm_medis}</dd>
+        <dt>Nama Pasien</dt><dd>{$document.nm_pasien}</dd>
+        <dt>Tanggal Lahir</dt><dd>{$document.tgl_lahir}</dd>
+        <dt>Jenis Kelamin</dt><dd>{$document.jk_pasien}</dd>
+        <dt>Alamat</dt><dd>{$document.alamat_pasien}</dd>
+        <dt>Dokter</dt><dd>{$document.nm_dokter}</dd>
+      </dl>
+    </section>
+
+    {if: $document_type == 'aps'}
+    <section class="vedika-tte-section" aria-labelledby="tte-aps-{$document.no_surat}">
+      <h4 id="tte-aps-{$document.no_surat}">Pernyataan Atas Permintaan Sendiri</h4>
+      <div class="vedika-tte-callout vedika-tte-callout-warning">
+        Pasien/keluarga menyatakan memilih pulang atas permintaan sendiri setelah menerima penjelasan mengenai kondisi pasien dan kelanjutan terapi.
+      </div>
+      <dl class="vedika-tte-grid vedika-tte-grid-single">
+        <dt>Keputusan</dt><dd>{$document.acc_aps}</dd>
+        <dt>Alasan</dt><dd>{$document.Alasan}</dd>
+      </dl>
+    </section>
+    <section class="vedika-tte-section" aria-labelledby="tte-signer-{$document.no_surat}">
+      <h4 id="tte-signer-{$document.no_surat}">Pihak yang Menyatakan</h4>
+      <dl class="vedika-tte-grid">
+        <dt>Hubungan</dt><dd>{$document.hubungan}</dd>
+        <dt>Nama</dt><dd>{$document.Nama_kel}</dd>
+        <dt>Umur</dt><dd>{$document.Umur_kel}</dd>
+        <dt>Jenis Kelamin</dt><dd>{$document.JK}</dd>
+        <dt>No. Identitas</dt><dd>{$document.No_ktp}</dd>
+        <dt class="vedika-tte-full-label">Alamat</dt><dd class="vedika-tte-full-value">{$document.Alamat}</dd>
+      </dl>
+    </section>
+    {else}
+    <section class="vedika-tte-section" aria-labelledby="tte-info-{$document.no_surat}">
+      <h4 id="tte-info-{$document.no_surat}">Informasi Tindakan Kedokteran</h4>
+      <dl class="vedika-tte-grid vedika-tte-clinical">
+        <dt>Diagnosis Kerja</dt><dd>{$document.DiagnosaKerja}</dd>
+        <dt>Diagnosis Banding</dt><dd>{$document.DiagnosaBanding}</dd>
+        <dt>Kondisi Pasien</dt><dd>{$document.KondisiPasien}</dd>
+        <dt>Tindakan Kedokteran</dt><dd>{$document.TindakanKedokteran}</dd>
+        <dt>Tata Cara</dt><dd>{$document.TataCara}</dd>
+        <dt>Tujuan</dt><dd>{$document.Tujuan}</dd>
+        <dt>Risiko/Komplikasi</dt><dd>{$document.Komplikasi}</dd>
+        <dt>Prognosis</dt><dd>{$document.Prognosis}</dd>
+        <dt>Alternatif</dt><dd>{$document.Alternatif}</dd>
+        <dt>Kemungkinan Keberhasilan</dt><dd>{$document.Kemungkinan}</dd>
+        <dt>Jika Tidak Dilakukan</dt><dd>{$document.Kemungkinan1}</dd>
+        <dt>Pemberi Informasi</dt><dd>{$document.nm_petugas}</dd>
+        <dt>Saksi Petugas</dt><dd>{$document.nm_saksi}</dd>
+      </dl>
+    </section>
+    <section class="vedika-tte-section" aria-labelledby="tte-decision-{$document.no_surat}">
+      <h4 id="tte-decision-{$document.no_surat}">Persetujuan atau Penolakan</h4>
+      <div class="vedika-tte-decision">
+        <strong>{$document.status_ic}</strong>
+        <span>Konfirmasi pemahaman: {$document.acc_ic}</span>
+      </div>
+      <dl class="vedika-tte-grid">
+        <dt>Hubungan</dt><dd>{$document.hubungan}</dd>
+        <dt>Nama</dt><dd>{$document.Nama}</dd>
+        <dt>Umur</dt><dd>{$document.Umur}</dd>
+        <dt class="vedika-tte-full-label">Alamat</dt><dd class="vedika-tte-full-value">{$document.Alamat}</dd>
+      </dl>
+    </section>
+    {/if}
+
+    <section class="vedika-tte-signature" aria-label="Identitas penanda tangan">
+      <span>Ditandatangani secara elektronik oleh</span>
+      {if: $document_type == 'aps'}
+      <strong>{if: $document.Nama_kel}{$document.Nama_kel}{else}{$document.nm_pasien}{/if}</strong>
+      {else}
+      <strong>{if: $document.Nama}{$document.Nama}{else}{$document.nm_pasien}{/if}</strong>
+      {/if}
+      <small>Representasi nama sementara; QR verifikasi akan ditambahkan pada tahap PDF.</small>
+    </section>
+  </article>
+  {/loop}
+  {/if}
+</div>
+<div class="modal-footer">
+  <button type="button" class="btn btn-default" data-dismiss="modal"><i class="fa fa-times" aria-hidden="true"></i> Tutup</button>
+</div>
