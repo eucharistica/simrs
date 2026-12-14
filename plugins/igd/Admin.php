@@ -258,6 +258,9 @@ class Admin extends AdminModule
 
     public function postSave()
     {
+      if (!empty($_POST['no_rawat']) && $this->db('reg_periksa')->where('no_rawat', $_POST['no_rawat'])->oneArray()) {
+        \Systems\Lib\BillingGuard::enforceOpen($_POST['no_rawat']);
+      }
       if (!$this->db('reg_periksa')->where('no_rawat', $_POST['no_rawat'])->oneArray()) {
 
         $_POST['status_lanjut'] = 'Ralan';
@@ -361,12 +364,14 @@ class Admin extends AdminModule
 
     public function postHapus()
     {
+      \Systems\Lib\BillingGuard::enforceOpen($_POST['no_rawat'] ?? '');
       $this->db('reg_periksa')->where('no_rawat', $_POST['no_rawat'])->delete();
       exit();
     }
 
     public function postSaveDetail()
     {
+      \Systems\Lib\BillingGuard::enforceOpen($_POST['no_rawat'] ?? '');
       if($_POST['kat'] == 'tindakan') {
         $jns_perawatan = $this->db('jns_perawatan')->where('kd_jenis_prw', $_POST['kd_jenis_prw'])->oneArray();
         if($_POST['provider'] == 'rawat_jl_dr') {
@@ -483,6 +488,7 @@ class Admin extends AdminModule
 
     public function postHapusDetail()
     {
+      \Systems\Lib\BillingGuard::enforceOpen($_POST['no_rawat'] ?? '');
       if($_POST['provider'] == 'rawat_jl_dr') {
         $this->db('rawat_jl_dr')
         ->where('no_rawat', $_POST['no_rawat'])
@@ -512,6 +518,7 @@ class Admin extends AdminModule
 
     public function postHapusResep()
     {
+      \Systems\Lib\BillingGuard::enforceOpen($_POST['no_rawat'] ?? '', ['no_resep' => $_POST['no_resep'] ?? '']);
       if(isset($_POST['kd_jenis_prw'])) {
         $this->db('resep_dokter')
         ->where('no_resep', $_POST['no_resep'])

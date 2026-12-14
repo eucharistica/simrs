@@ -205,8 +205,8 @@
                               </div>
                             {/if}
                             {if: $value.grouping_error}
-                              <div class="alert alert-danger" style="margin:8px 0 4px;padding:7px;min-width:230px;">
-                                <i class="fa fa-exclamation-triangle"></i> <strong>Grouping belum lolos.</strong><br>
+                              <div class="alert {if: $value.grouping_error.transient}alert-warning{else}alert-danger{/if}" style="margin:8px 0 4px;padding:7px;min-width:230px;">
+                                <i class="fa fa-exclamation-triangle"></i> <strong>{if: $value.grouping_error.transient}Layanan E-Klaim sedang bermasalah.{else}Grouping belum lolos.{/if}</strong><br>
                                 {$value.grouping_error.message}
                               </div>
                             {/if}
@@ -303,6 +303,7 @@
                         <td>
                           <table>
                             <tr><td><a href="{?=url([ADMIN,'vedika','labhistory',convertNorawat($value.no_rawat)])?}" data-toggle="modal" data-target="#labHistoryModal" class="btn btn-warning btn-xs"><i class="fa fa-flask"></i> Ambil Riwayat Lab</a><br><br></td></tr>
+                            <tr><td><a href="{?=url([ADMIN,'vedika','radiologyhistory',convertNorawat($value.no_rawat)])?}" class="btn btn-primary btn-xs js-radiology-history"><i class="fa fa-picture-o"></i> Ambil Riwayat Radiologi</a><br><br></td></tr>
                             <!-- <tr><td><br><a href="{$value.berkasPerawatan}"  data-toggle="modal" data-target="#moduleModal" class="btn btn-info btn-xs" target="_blank">Unggah Berkas Perawatan</a></td></tr> -->
                           {if: $value.radiology_expertise_missing}
                           <tr><td><span class="label label-danger"><i class="fa fa-exclamation-triangle"></i> Hasil Ekspertise Belum ada</span><br><br></td></tr>

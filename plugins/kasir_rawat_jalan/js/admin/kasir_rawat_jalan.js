@@ -4,127 +4,50 @@ $("#notif").hide();
 $('#provider').hide();
 $('#aturan_pakai').hide();
 
-$('#manage').on('click', '#submit_periode_rawat_jalan', function(event){
-  var baseURL = mlite.url + '/' + mlite.admin;
+// Satu state filter dipakai saat mencari maupun kembali dari rincian billing.
+var kasirRalanFilter = {
+  periode_rawat_jalan: $('#filter_kasir_rawat_jalan [name=periode_rawat_jalan]').val() || '',
+  periode_rawat_jalan_akhir: $('#filter_kasir_rawat_jalan [name=periode_rawat_jalan_akhir]').val() || '',
+  kd_poli: $('#filter_kasir_rawat_jalan [name=kd_poli]').val() || '',
+  kd_dokter: $('#filter_kasir_rawat_jalan [name=kd_dokter]').val() || '',
+  status_periksa: $('#filter_kasir_rawat_jalan [name=status_periksa]').val() || '',
+  status_bayar: $('#filter_kasir_rawat_jalan [name=status_bayar]').val() || ''
+};
+
+function getKasirRalanFilter() {
+  kasirRalanFilter = {
+    periode_rawat_jalan: $('#filter_kasir_rawat_jalan [name=periode_rawat_jalan]').val() || '',
+    periode_rawat_jalan_akhir: $('#filter_kasir_rawat_jalan [name=periode_rawat_jalan_akhir]').val() || '',
+    kd_poli: $('#filter_kasir_rawat_jalan [name=kd_poli]').val() || '',
+    kd_dokter: $('#filter_kasir_rawat_jalan [name=kd_dokter]').val() || '',
+    status_periksa: $('#filter_kasir_rawat_jalan [name=status_periksa]').val() || '',
+    status_bayar: $('#filter_kasir_rawat_jalan [name=status_bayar]').val() || ''
+  };
+  return kasirRalanFilter;
+}
+
+$('#manage').on('submit', '#filter_kasir_rawat_jalan', function(event){
   event.preventDefault();
-  var url    = baseURL + '/kasir_rawat_jalan/display?t=' + mlite.token;
-  var periode_rawat_jalan  = $('input:text[name=periode_rawat_jalan]').val();
-  var periode_rawat_jalan_akhir  = $('input:text[name=periode_rawat_jalan_akhir]').val();
+  var baseURL = mlite.url + '/' + mlite.admin;
+  var filter = getKasirRalanFilter();
 
-  if(periode_rawat_jalan == '') {
-    alert('Tanggal awal masih kosong!')
-  }
-  if(periode_rawat_jalan_akhir == '') {
-    alert('Tanggal akhir masih kosong!')
+  if (!filter.periode_rawat_jalan || !filter.periode_rawat_jalan_akhir) {
+    bootbox.alert('Tanggal awal dan tanggal akhir harus diisi.');
+    return;
   }
 
-  $.post(url, {periode_rawat_jalan: periode_rawat_jalan, periode_rawat_jalan_akhir: periode_rawat_jalan_akhir} ,function(data) {
-  // tampilkan data
+  var button = $('#filter_rawat_jalan');
+  button.prop('disabled', true).html('<i class="fa fa-refresh fa-spin"></i> Memuat');
+  $.post(baseURL + '/kasir_rawat_jalan/display?t=' + mlite.token, filter, function(data) {
     $("#form").show();
     $("#display").html(data).show();
-    $("#form_rincian").hide();
-    $("#form_soap").hide();
-    $("#form_sep").hide();
+    $("#form_rincian, #form_soap, #form_sep, #rincian, #sep, #soap").hide();
     $("#notif").hide();
-    $("#rincian").hide();
-    $("#sep").hide();
-    $("#soap").hide();
-    $('.periode_rawat_jalan').datetimepicker('remove');
+  }).fail(function() {
+    bootbox.alert('Data kunjungan gagal dimuat. Silakan coba kembali.');
+  }).always(function() {
+    button.prop('disabled', false).html('<i class="fa fa-search"></i> Cari');
   });
-
-});
-
-$('#manage').on('click', '#belum_periode_rawat_jalan', function(event){
-  var baseURL = mlite.url + '/' + mlite.admin;
-  event.preventDefault();
-  var url    = baseURL + '/kasir_rawat_jalan/display?t=' + mlite.token;
-  var periode_rawat_jalan  = $('input:text[name=periode_rawat_jalan]').val();
-  var periode_rawat_jalan_akhir  = $('input:text[name=periode_rawat_jalan_akhir]').val();
-  var status_periksa = 'belum';
-
-  if(periode_rawat_jalan == '') {
-    alert('Tanggal awal masih kosong!')
-  }
-  if(periode_rawat_jalan_akhir == '') {
-    alert('Tanggal akhir masih kosong!')
-  }
-
-  $.post(url, {periode_rawat_jalan: periode_rawat_jalan, periode_rawat_jalan_akhir: periode_rawat_jalan_akhir, status_periksa: status_periksa} ,function(data) {
-  // tampilkan data
-    $("#form").show();
-    $("#display").html(data).show();
-    $("#form_rincian").hide();
-    $("#form_soap").hide();
-    $("#form_sep").hide();
-    $("#notif").hide();
-    $("#rincian").hide();
-    $("#sep").hide();
-    $("#soap").hide();
-    $('.periode_rawat_jalan').datetimepicker('remove');
-  });
-
-});
-
-$('#manage').on('click', '#selesai_periode_rawat_jalan', function(event){
-  var baseURL = mlite.url + '/' + mlite.admin;
-  event.preventDefault();
-  var url    = baseURL + '/kasir_rawat_jalan/display?t=' + mlite.token;
-  var periode_rawat_jalan  = $('input:text[name=periode_rawat_jalan]').val();
-  var periode_rawat_jalan_akhir  = $('input:text[name=periode_rawat_jalan_akhir]').val();
-  var status_periksa = 'selesai';
-
-  if(periode_rawat_jalan == '') {
-    alert('Tanggal awal masih kosong!')
-  }
-  if(periode_rawat_jalan_akhir == '') {
-    alert('Tanggal akhir masih kosong!')
-  }
-
-  $.post(url, {periode_rawat_jalan: periode_rawat_jalan, periode_rawat_jalan_akhir: periode_rawat_jalan_akhir, status_periksa: status_periksa} ,function(data) {
-  // tampilkan data
-    $("#form").show();
-    $("#display").html(data).show();
-    $("#form_rincian").hide();
-    $("#form_soap").hide();
-    $("#form_sep").hide();
-    $("#notif").hide();
-    $("#rincian").hide();
-    $("#sep").hide();
-    $("#soap").hide();
-    $('.periode_rawat_jalan').datetimepicker('remove');
-  });
-
-});
-
-$('#manage').on('click', '#lunas_periode_rawat_jalan', function(event){
-  var baseURL = mlite.url + '/' + mlite.admin;
-  event.preventDefault();
-  var url    = baseURL + '/kasir_rawat_jalan/display?t=' + mlite.token;
-  var periode_rawat_jalan  = $('input:text[name=periode_rawat_jalan]').val();
-  var periode_rawat_jalan_akhir  = $('input:text[name=periode_rawat_jalan_akhir]').val();
-  var status_periksa = 'lunas';
-
-  if(periode_rawat_jalan == '') {
-    alert('Tanggal awal masih kosong!')
-  }
-  if(periode_rawat_jalan_akhir == '') {
-    alert('Tanggal akhir masih kosong!')
-  }
-
-  $.post(url, {periode_rawat_jalan: periode_rawat_jalan, periode_rawat_jalan_akhir: periode_rawat_jalan_akhir, status_periksa: status_periksa} ,function(data) {
-  // tampilkan data
-    $("#form").show();
-    $("#display").html(data).show();
-    $("#form_rincian").hide();
-    $("#form_soap").hide();
-    $("#form_sep").hide();
-    $("#notif").hide();
-    $("#rincian").hide();
-    $("#sep").hide();
-    $("#soap").hide();
-    $('.periode_rawat_jalan').datetimepicker('remove');
-  });
-
 });
 
 // tombol batal diklik
@@ -641,7 +564,7 @@ $("#rincian").on("click","#simpan_billing", function(event){
     $('input:text[name=potongan_faktur]').focus();
 
   }
-  else if ( Number(jumlah_bayar) < Number(jumlah_harus_bayar && keterangan != 'Tunai'))
+  else if (keterangan != 'Piutang BPJS' && Number(jumlah_bayar) < Number(jumlah_harus_bayar && keterangan != 'Tunai'))
   {
     alert ("Jumlah bayar masih kurang ! ");
     $('input:text[name=jumlah_bayar]').focus();
@@ -669,6 +592,13 @@ $("#rincian").on("click","#simpan_billing", function(event){
         jurnal_laboratorium : jurnal_laboratorium,
         jurnal_radiologi : jurnal_radiologi,
         } ,function(data) {
+          if (typeof data === 'string') {
+            try { data = JSON.parse(data); } catch (ignore) {}
+          }
+          if (data && data.ok === false) {
+            bootbox.alert(data.message || 'Billing gagal disimpan.');
+            return;
+          }
           var url = baseURL + '/kasir_rawat_jalan/rincian?t=' + mlite.token;
           $.post(url, {no_rawat : no_rawat,
           }, function(data) {
@@ -676,7 +606,7 @@ $("#rincian").on("click","#simpan_billing", function(event){
             $("#rincian").html(data).show();
           });
           $('#notif').html("<div class=\"alert alert-success alert-dismissible fade in\" role=\"alert\" style=\"border-radius:0px;margin-top:-15px;\">"+
-          "Data rincian faktur rawat jalan telah disimpan!"+
+          ((data && data.message) ? data.message : "Data rincian faktur rawat jalan telah disimpan!")+
           "<button type=\"button\" class=\"close\" data-dismiss=\"alert\" aria-label=\"Close\">&times;</button>"+
           "</div>").show();
 
@@ -686,6 +616,40 @@ $("#rincian").on("click","#simpan_billing", function(event){
 
   }
 
+});
+
+// Membuka kembali billing BPJS dan membentuk jurnal pembatalan seperti Khanza.
+$("#rincian").on("click", "#buka_billing", function(event){
+  event.preventDefault();
+  var baseURL = mlite.url + '/' + mlite.admin;
+  var no_rawat = $(this).data('no_rawat');
+
+  bootbox.confirm("Buka kembali billing BPJS? Status akan menjadi Belum Bayar dan pembayaran/piutang tersimpan akan dibatalkan.", function(result){
+    if (!result) return;
+
+    $.post(baseURL + '/kasir_rawat_jalan/openbilling?t=' + mlite.token, {
+      no_rawat: no_rawat
+    }, function(data) {
+      if (typeof data === 'string') {
+        try { data = JSON.parse(data); } catch (ignore) {}
+      }
+      if (!data || data.ok !== true) {
+        bootbox.alert((data && data.message) ? data.message : 'Billing gagal dibuka kembali.');
+        return;
+      }
+
+      $.post(baseURL + '/kasir_rawat_jalan/rincian?t=' + mlite.token, {
+        no_rawat: no_rawat
+      }, function(html) {
+        $("#rincian").html(html).show();
+      });
+
+      $('#notif').html("<div class=\"alert alert-success alert-dismissible fade in\" role=\"alert\">"+
+        data.message+
+        "<button type=\"button\" class=\"close\" data-dismiss=\"alert\" aria-label=\"Close\">&times;</button>"+
+        "</div>").show();
+    });
+  });
 });
 
 // ketika tombol antrian ditekan
@@ -742,7 +706,7 @@ $("#rincian").on("click", "#selesai_billing", function(event){
   $("#rincian").hide();
   $("#form_rincian").hide();
   var url    = baseURL + '/kasir_rawat_jalan/display?t=' + mlite.token;
-  $.post(url, {} ,function(data) {
+  $.post(url, getKasirRalanFilter(), function(data) {
   // tampilkan data
     $("#display").html(data).show();
     $("#notif").hide();

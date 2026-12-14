@@ -2,6 +2,7 @@
 namespace Plugins\Kasir_Rawat_Jalan;
 
 use Systems\AdminModule;
+use Systems\Lib\QueryWrapper;
 use Systems\Lib\QRCode;
 use PHPMailer\PHPMailer\PHPMailer;
 use PHPMailer\PHPMailer\SMTP;
@@ -23,6 +24,8 @@ class Admin extends AdminModule
         $tgl_kunjungan_akhir = date('Y-m-d');
         $status_periksa = '';
         $status_bayar = '';
+        $kd_poli = '';
+        $kd_dokter = '';
 
         if(isset($_POST['periode_rawat_jalan'])) {
           $tgl_kunjungan = $_POST['periode_rawat_jalan'];
@@ -36,10 +39,16 @@ class Admin extends AdminModule
         if(isset($_POST['status_bayar'])) {
           $status_bayar = $_POST['status_bayar'];
         }
+        if(isset($_POST['kd_poli'])) {
+          $kd_poli = $_POST['kd_poli'];
+        }
+        if(isset($_POST['kd_dokter'])) {
+          $kd_dokter = $_POST['kd_dokter'];
+        }
         $cek_vclaim = $this->db('mlite_modules')->where('dir', 'vclaim')->oneArray();
         $cek_laboratorium = $this->db('mlite_modules')->where('dir', 'laboratorium')->oneArray();
         $cek_radiologi = $this->db('mlite_modules')->where('dir', 'radiologi')->oneArray();
-        $this->_Display($tgl_kunjungan, $tgl_kunjungan_akhir, $status_periksa, $status_bayar);
+        $this->_Display($tgl_kunjungan, $tgl_kunjungan_akhir, $status_periksa, $status_bayar, $kd_poli, $kd_dokter);
         return $this->draw('manage.html', ['rawat_jalan' => $this->assign, 'cek_vclaim' => $cek_vclaim, 'cek_laboratorium' => $cek_laboratorium, 'cek_radiologi' => $cek_radiologi]);
     }
 
@@ -48,6 +57,9 @@ class Admin extends AdminModule
         $tgl_kunjungan = date('Y-m-d');
         $tgl_kunjungan_akhir = date('Y-m-d');
         $status_periksa = '';
+        $status_bayar = '';
+        $kd_poli = '';
+        $kd_dokter = '';
 
         if(isset($_POST['periode_rawat_jalan'])) {
           $tgl_kunjungan = $_POST['periode_rawat_jalan'];
@@ -58,15 +70,24 @@ class Admin extends AdminModule
         if(isset($_POST['status_periksa'])) {
           $status_periksa = $_POST['status_periksa'];
         }
+        if(isset($_POST['status_bayar'])) {
+          $status_bayar = $_POST['status_bayar'];
+        }
+        if(isset($_POST['kd_poli'])) {
+          $kd_poli = $_POST['kd_poli'];
+        }
+        if(isset($_POST['kd_dokter'])) {
+          $kd_dokter = $_POST['kd_dokter'];
+        }
         $cek_vclaim = $this->db('mlite_modules')->where('dir', 'vclaim')->oneArray();
         $cek_laboratorium = $this->db('mlite_modules')->where('dir', 'laboratorium')->oneArray();
         $cek_radiologi = $this->db('mlite_modules')->where('dir', 'radiologi')->oneArray();
-        $this->_Display($tgl_kunjungan, $tgl_kunjungan_akhir, $status_periksa);
+        $this->_Display($tgl_kunjungan, $tgl_kunjungan_akhir, $status_periksa, $status_bayar, $kd_poli, $kd_dokter);
         echo $this->draw('display.html', ['rawat_jalan' => $this->assign, 'cek_vclaim' => $cek_vclaim, 'cek_laboratorium' => $cek_laboratorium, 'cek_radiologi' => $cek_radiologi]);
         exit();
     }
 
-    public function _Display($tgl_kunjungan, $tgl_kunjungan_akhir, $status_periksa='')
+    public function _Display($tgl_kunjungan, $tgl_kunjungan_akhir, $status_periksa='', $status_bayar='', $kd_poli='', $kd_dokter='')
     {
         $this->_addHeaderFiles();
 
@@ -79,6 +100,14 @@ class Admin extends AdminModule
         $this->assign['tgl_registrasi']= date('Y-m-d');
         $this->assign['jam_reg']= date('H:i:s');
         $this->assign['input_kasir'] = $this->settings('settings', 'input_kasir');
+        $this->assign['filter'] = [
+          'tanggal_awal' => $tgl_kunjungan,
+          'tanggal_akhir' => $tgl_kunjungan_akhir,
+          'status_periksa' => $status_periksa,
+          'status_bayar' => $status_bayar,
+          'kd_poli' => $kd_poli,
+          'kd_dokter' => $kd_dokter
+        ];
 
         $sql = "SELECT reg_periksa.*,
             pasien.*,
@@ -87,10 +116,11 @@ class Admin extends AdminModule
             penjab.*
           FROM reg_periksa, pasien, dokter, poliklinik, penjab
           WHERE reg_periksa.no_rkm_medis = pasien.no_rkm_medis
-          AND reg_periksa.tgl_registrasi BETWEEN '$tgl_kunjungan' AND '$tgl_kunjungan_akhir'
+          AND reg_periksa.tgl_registrasi BETWEEN ? AND ?
           AND reg_periksa.kd_dokter = dokter.kd_dokter
           AND reg_periksa.kd_poli = poliklinik.kd_poli
           AND reg_periksa.kd_pj = penjab.kd_pj";
+        $params = [$tgl_kunjungan, $tgl_kunjungan_akhir];
 
         if($status_periksa == 'belum') {
           $sql .= " AND reg_periksa.stts = 'Belum'";
@@ -98,12 +128,24 @@ class Admin extends AdminModule
         if($status_periksa == 'selesai') {
           $sql .= " AND reg_periksa.stts = 'Sudah'";
         }
-        if($status_periksa == 'lunas') {
+        if($status_bayar === 'Sudah Bayar' || $status_bayar === 'Belum Bayar') {
+          $sql .= " AND reg_periksa.status_bayar = ?";
+          $params[] = $status_bayar;
+        } elseif($status_periksa == 'lunas') {
+          // Kompatibilitas tombol/filter versi lama.
           $sql .= " AND reg_periksa.status_bayar = 'Sudah Bayar'";
+        }
+        if($kd_poli !== '') {
+          $sql .= " AND reg_periksa.kd_poli = ?";
+          $params[] = $kd_poli;
+        }
+        if($kd_dokter !== '') {
+          $sql .= " AND reg_periksa.kd_dokter = ?";
+          $params[] = $kd_dokter;
         }
 
         $stmt = $this->db()->pdo()->prepare($sql);
-        $stmt->execute();
+        $stmt->execute($params);
         $rows = $stmt->fetchAll();
 
         $this->assign['list'] = [];
@@ -517,6 +559,8 @@ class Admin extends AdminModule
         'jumlah_total_radiologi' => $jumlah_total_radiologi,
         'jumlah_total_operasi' => $jumlah_total_operasi,
         'jumlah_total_obat_operasi' => $jumlah_total_obat_operasi,
+        'is_bpjs' => $poliklinik['kd_pj'] === 'BPJ',
+        'billing_saved' => $poliklinik['status_bayar'] === 'Sudah Bayar',
         'no_rawat' => $_POST['no_rawat']
       ]);
       exit();
@@ -628,8 +672,588 @@ class Admin extends AdminModule
 
     }
 
+    /**
+     * Menambahkan pemeriksaan dasar BPJS sebelum komponen billing dihitung.
+     *
+     * Method ini wajib dipanggil setelah reg_periksa dikunci FOR UPDATE dan
+     * di dalam transaksi billing yang sama agar tidak menghasilkan duplikat.
+     */
+    private function ensureBpjsConsultationProcedureForBilling(\PDO $pdo, array $visit)
+    {
+      if ((string) ($visit['kd_pj'] ?? '') !== 'BPJ'
+          || (string) ($visit['status_lanjut'] ?? '') !== 'Ralan') {
+        return;
+      }
+
+      $specialistPolyclinics = [
+        'U0025', 'U0046', 'U0034', 'U0057', 'U0027', 'U0059',
+        'U0028', 'U0013', 'U0024', 'U0045', 'U0026', 'U0040'
+      ];
+      $polyclinicCode = (string) ($visit['kd_poli'] ?? '');
+      $isIgd = $polyclinicCode === 'IGDK';
+      if (!$isIgd && !in_array($polyclinicCode, $specialistPolyclinics, true)) {
+        return;
+      }
+
+      $procedureCode = $isIgd
+        ? 'CON-1118'
+        : ($polyclinicCode === 'U0057' ? 'CON-11119' : 'CON-1119');
+      $destinationTable = $isIgd ? 'rawat_jl_drpr' : 'rawat_jl_dr';
+      $acceptedProcedureCodes = (!$isIgd && $polyclinicCode !== 'U0057')
+        ? ['CON-1119', 'CON-11119']
+        : [$procedureCode];
+
+      $existsStatement = $pdo->prepare(
+        "SELECT 1 FROM {$destinationTable}
+          WHERE no_rawat=? AND kd_jenis_prw IN (".
+          implode(',', array_fill(0, count($acceptedProcedureCodes), '?')).")
+          LIMIT 1"
+      );
+      $existsStatement->execute(array_merge([$visit['no_rawat']], $acceptedProcedureCodes));
+      if ($existsStatement->fetchColumn()) {
+        return;
+      }
+
+      $procedureStatement = $pdo->prepare(
+        "SELECT material, bhp, tarif_tindakandr, tarif_tindakanpr, kso, menejemen,
+                total_byrdr, total_byrdrpr
+           FROM jns_perawatan
+          WHERE kd_jenis_prw=? AND status='1'
+          LIMIT 1"
+      );
+      $procedureStatement->execute([$procedureCode]);
+      $procedure = $procedureStatement->fetch(\PDO::FETCH_ASSOC);
+      if (!$procedure) {
+        throw new \RuntimeException('Master tindakan '.$procedureCode.' tidak tersedia atau tidak aktif.');
+      }
+
+      if ($isIgd) {
+        $insertStatement = $pdo->prepare(
+          "INSERT INTO rawat_jl_drpr
+           (no_rawat,kd_jenis_prw,kd_dokter,nip,tgl_perawatan,jam_rawat,
+            material,bhp,tarif_tindakandr,tarif_tindakanpr,kso,menejemen,
+            biaya_rawat,stts_bayar)
+           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)"
+        );
+        $insertStatement->execute([
+          $visit['no_rawat'],
+          $procedureCode,
+          $visit['kd_dokter'],
+          '7116-085',
+          $visit['tgl_registrasi'],
+          $visit['jam_reg'],
+          $procedure['material'],
+          $procedure['bhp'],
+          $procedure['tarif_tindakandr'],
+          $procedure['tarif_tindakanpr'],
+          $procedure['kso'],
+          $procedure['menejemen'],
+          $procedure['total_byrdrpr'],
+          'Belum'
+        ]);
+        return;
+      }
+
+      $insertStatement = $pdo->prepare(
+        "INSERT INTO rawat_jl_dr
+         (no_rawat,kd_jenis_prw,kd_dokter,tgl_perawatan,jam_rawat,
+          material,bhp,tarif_tindakandr,kso,menejemen,biaya_rawat,stts_bayar)
+         VALUES (?,?,?,?,?,?,?,?,?,?,?,?)"
+      );
+      $insertStatement->execute([
+        $visit['no_rawat'],
+        $procedureCode,
+        $visit['kd_dokter'],
+        $visit['tgl_registrasi'],
+        $visit['jam_reg'],
+        $procedure['material'],
+        $procedure['bhp'],
+        $procedure['tarif_tindakandr'],
+        $procedure['kso'],
+        $procedure['menejemen'],
+        $procedure['total_byrdr'],
+        'Belum'
+      ]);
+    }
+
+    /**
+     * Menyimpan billing pasien BPJS sebagai piutang dengan struktur native Khanza.
+     * Seluruh perubahan dibungkus satu transaksi agar status bayar tidak berubah
+     * apabila nota, billing, piutang, atau jurnal gagal disimpan.
+     */
+    private function saveBpjsReceivableBilling($noRawat)
+    {
+      $pdo = QueryWrapper::pdo();
+      $pdo->setAttribute(\PDO::ATTR_ERRMODE, \PDO::ERRMODE_EXCEPTION);
+
+      try {
+        $pdo->beginTransaction();
+
+        $visitStatement = $pdo->prepare(
+          "SELECT rp.no_rawat, rp.no_rkm_medis, rp.kd_pj, rp.status_lanjut,
+                  rp.status_bayar, rp.stts_daftar, rp.kd_poli,
+                  rp.kd_dokter, rp.tgl_registrasi, rp.jam_reg, rp.almt_pj,
+                  p.registrasi, p.registrasilama, p.nm_poli,
+                  ps.nm_pasien, ps.alamat, d.nm_dokter
+             FROM reg_periksa rp
+             JOIN poliklinik p ON p.kd_poli = rp.kd_poli
+             JOIN pasien ps ON ps.no_rkm_medis = rp.no_rkm_medis
+             LEFT JOIN dokter d ON d.kd_dokter = rp.kd_dokter
+            WHERE rp.no_rawat = ? FOR UPDATE"
+        );
+        $visitStatement->execute([$noRawat]);
+        $visit = $visitStatement->fetch(\PDO::FETCH_ASSOC);
+
+        if (!$visit) {
+          throw new \RuntimeException('Kunjungan pasien tidak ditemukan.');
+        }
+        if ($visit['kd_pj'] !== 'BPJ') {
+          throw new \RuntimeException('Cara bayar kunjungan bukan BPJS.');
+        }
+        if ($visit['status_lanjut'] !== 'Ralan') {
+          throw new \RuntimeException('Kunjungan bukan rawat jalan.');
+        }
+        if ($visit['status_bayar'] === 'Sudah Bayar') {
+          throw new \RuntimeException('Billing kunjungan ini sudah pernah disimpan.');
+        }
+
+        // Tabel Khanza adalah sumber kebenaran status billing. mlite_billing
+        // dapat tertinggal bila nota dibuka kembali melalui aplikasi Khanza,
+        // karena aplikasi desktop tidak mengenal tabel khusus mLITE tersebut.
+        foreach (['nota_jalan', 'billing', 'piutang_pasien', 'detail_piutang_pasien'] as $table) {
+          $duplicate = $pdo->prepare("SELECT 1 FROM {$table} WHERE no_rawat = ? LIMIT 1");
+          $duplicate->execute([$noRawat]);
+          if ($duplicate->fetchColumn()) {
+            throw new \RuntimeException('Data billing/piutang Khanza masih tersedia pada tabel '.$table.'.');
+          }
+        }
+
+        $this->ensureBpjsConsultationProcedureForBilling($pdo, $visit);
+
+        $registration = $visit['stts_daftar'] === 'Lama'
+          ? (float) $visit['registrasilama']
+          : (float) $visit['registrasi'];
+
+        $sum = function ($sql) use ($pdo, $noRawat) {
+          $statement = $pdo->prepare($sql);
+          $statement->execute(array_fill(0, substr_count($sql, '?'), $noRawat));
+          return (float) $statement->fetchColumn();
+        };
+
+        $components = [
+          'Registrasi' => [
+            'amount' => $registration,
+            'account_column' => 'Registrasi_Ralan',
+            'status' => 'Registrasi'
+          ],
+          'Tindakan Rawat Jalan' => [
+            'amount' => $sum("SELECT COALESCE(SUM(biaya_rawat),0) FROM (SELECT biaya_rawat FROM rawat_jl_dr WHERE no_rawat=? UNION ALL SELECT biaya_rawat FROM rawat_jl_pr WHERE no_rawat=? UNION ALL SELECT biaya_rawat FROM rawat_jl_drpr WHERE no_rawat=?) x"),
+            'account_column' => 'Suspen_Piutang_Tindakan_Ralan',
+            'status' => 'Ralan Dokter Paramedis'
+          ],
+          'Obat dan BHP' => [
+            'amount' => $sum("SELECT COALESCE(SUM(total),0) FROM detail_pemberian_obat WHERE no_rawat=? AND status='Ralan'"),
+            'account_column' => 'Suspen_Piutang_Obat_Ralan',
+            'status' => 'Obat'
+          ],
+          'Laboratorium' => [
+            'amount' => $sum("SELECT COALESCE(SUM(biaya),0) FROM periksa_lab WHERE no_rawat=? AND status='Ralan'"),
+            'account_column' => 'Suspen_Piutang_Laborat_Ralan',
+            'status' => 'Laborat'
+          ],
+          'Radiologi' => [
+            'amount' => $sum("SELECT COALESCE(SUM(biaya),0) FROM periksa_radiologi WHERE no_rawat=? AND status='Ralan'"),
+            'account_column' => 'Suspen_Piutang_Radiologi_Ralan',
+            'status' => 'Radiologi'
+          ],
+          'Operasi' => [
+            'amount' => $sum("SELECT COALESCE(SUM(biayaoperator1+biayaoperator2+biayaoperator3+biayaasisten_operator1+biayaasisten_operator2+biayadokter_anak+biayaperawaat_resusitas+biayadokter_anestesi+biayaasisten_anestesi+biayabidan+biayaperawat_luar),0) FROM operasi WHERE no_rawat=? AND status='Ralan'")
+              + $sum("SELECT COALESCE(SUM(hargasatuan*jumlah),0) FROM beri_obat_operasi WHERE no_rawat=?"),
+            'account_column' => 'Suspen_Piutang_Operasi_Ralan',
+            'status' => 'Operasi'
+          ]
+        ];
+
+        $total = 0.0;
+        foreach ($components as $component) {
+          $total += $component['amount'];
+        }
+        if ($total <= 0) {
+          throw new \RuntimeException('Total tagihan BPJS tidak boleh nol.');
+        }
+
+        $billingDate = date('Y-m-d');
+        $billingTime = date('H:i:s');
+        $notaSequence = $pdo->prepare(
+          "SELECT COALESCE(MAX(CONVERT(RIGHT(no_nota,4),SIGNED)),0)+1
+             FROM nota_jalan WHERE tanggal = ? FOR UPDATE"
+        );
+        $notaSequence->execute([$billingDate]);
+        $notaNumber = str_replace('-', '/', $billingDate).'/RJ'.str_pad((string) $notaSequence->fetchColumn(), 4, '0', STR_PAD_LEFT);
+
+        $insertNota = $pdo->prepare('INSERT INTO nota_jalan (no_rawat,no_nota,tanggal,jam) VALUES (?,?,?,?)');
+        $insertNota->execute([$noRawat, $notaNumber, $billingDate, $billingTime]);
+
+        $insertBilling = $pdo->prepare(
+          'INSERT INTO billing (noindex,no_rawat,tgl_byr,no,nm_perawatan,pemisah,biaya,jumlah,tambahan,totalbiaya,status) VALUES (?,?,?,?,?,?,?,?,?,?,?)'
+        );
+        $index = 0;
+        $appendBilling = function ($no, $name, $cost = 0, $quantity = 0, $additional = 0, $rowTotal = 0, $status = '-') use (&$index, $insertBilling, $noRawat, $billingDate) {
+          $insertBilling->execute([$index++, $noRawat, $billingDate, $no, $name, ':', $cost, $quantity, $additional, $rowTotal, $status]);
+        };
+
+        // Susunan identitas mengikuti tabel billing desktop Khanza.
+        $appendBilling('No.Nota', $notaNumber);
+        $appendBilling('Unit/Instansi', $visit['nm_poli']);
+        $appendBilling('Tanggal & Jam', $billingDate.' '.$billingTime);
+        $appendBilling('No.RM', $visit['no_rkm_medis']);
+        $appendBilling('Nama Pasien', $visit['nm_pasien']);
+        $appendBilling('Alamat Pasien', $visit['alamat'] ?: $visit['almt_pj']);
+        $appendBilling('Dokter', $visit['nm_dokter'] ?: '-');
+
+        $appendBilling('Registrasi', '');
+        if ($registration > 0) {
+          $appendBilling('', 'Registrasi', $registration, 1, 0, $registration, 'Registrasi');
+        }
+
+        $appendBilling('Tindakan', '');
+        $serviceQueries = [
+          ['rawat_jl_dr', 'Ralan Dokter'],
+          ['rawat_jl_pr', 'Ralan Paramedis'],
+          ['rawat_jl_drpr', 'Ralan Dokter Paramedis']
+        ];
+        foreach ($serviceQueries as $serviceQuery) {
+          $statement = $pdo->prepare(
+            "SELECT jp.nm_perawatan, r.biaya_rawat
+               FROM {$serviceQuery[0]} r
+               JOIN jns_perawatan jp ON jp.kd_jenis_prw = r.kd_jenis_prw
+              WHERE r.no_rawat = ? ORDER BY r.tgl_perawatan, r.jam_rawat"
+          );
+          $statement->execute([$noRawat]);
+          foreach ($statement->fetchAll(\PDO::FETCH_ASSOC) as $row) {
+            $appendBilling('', $row['nm_perawatan'], $row['biaya_rawat'], 1, 0, $row['biaya_rawat'], $serviceQuery[1]);
+          }
+        }
+
+        $appendBilling('Periksa Laboratorium', '');
+        $labStatement = $pdo->prepare(
+          "SELECT jl.nm_perawatan, pl.biaya
+             FROM periksa_lab pl
+             JOIN jns_perawatan_lab jl ON jl.kd_jenis_prw = pl.kd_jenis_prw
+            WHERE pl.no_rawat = ? AND pl.status = 'Ralan'
+            ORDER BY pl.tgl_periksa, pl.jam"
+        );
+        $labStatement->execute([$noRawat]);
+        foreach ($labStatement->fetchAll(\PDO::FETCH_ASSOC) as $row) {
+          $appendBilling('', $row['nm_perawatan'], $row['biaya'], 1, 0, $row['biaya'], 'Laborat');
+        }
+
+        $appendBilling('Periksa Radiologi', '');
+        $radiologyStatement = $pdo->prepare(
+          "SELECT jr.nm_perawatan, pr.biaya
+             FROM periksa_radiologi pr
+             JOIN jns_perawatan_radiologi jr ON jr.kd_jenis_prw = pr.kd_jenis_prw
+            WHERE pr.no_rawat = ? AND pr.status = 'Ralan'
+            ORDER BY pr.tgl_periksa, pr.jam"
+        );
+        $radiologyStatement->execute([$noRawat]);
+        foreach ($radiologyStatement->fetchAll(\PDO::FETCH_ASSOC) as $row) {
+          $appendBilling('', $row['nm_perawatan'], $row['biaya'], 1, 0, $row['biaya'], 'Radiologi');
+        }
+
+        $appendBilling('Obat & BHP', '');
+        $medicineStatement = $pdo->prepare(
+          "SELECT db.nama_brng, dpo.biaya_obat, dpo.jml,
+                  (dpo.embalase + dpo.tuslah) AS tambahan, dpo.total
+             FROM detail_pemberian_obat dpo
+             JOIN databarang db ON db.kode_brng = dpo.kode_brng
+            WHERE dpo.no_rawat = ? AND dpo.status = 'Ralan'
+            ORDER BY dpo.tgl_perawatan, dpo.jam"
+        );
+        $medicineStatement->execute([$noRawat]);
+        foreach ($medicineStatement->fetchAll(\PDO::FETCH_ASSOC) as $row) {
+          $appendBilling('', $row['nama_brng'], $row['biaya_obat'], $row['jml'], $row['tambahan'], $row['total'], 'Obat');
+        }
+
+        $appendBilling('Operasi', '');
+        $operationStatement = $pdo->prepare(
+          "SELECT po.nm_perawatan,
+                  (o.biayaoperator1+o.biayaoperator2+o.biayaoperator3+o.biayaasisten_operator1+o.biayaasisten_operator2+o.biayadokter_anak+o.biayaperawaat_resusitas+o.biayadokter_anestesi+o.biayaasisten_anestesi+o.biayabidan+o.biayaperawat_luar) AS total_operasi
+             FROM operasi o
+             LEFT JOIN paket_operasi po ON po.kode_paket = o.kode_paket
+            WHERE o.no_rawat = ? AND o.status = 'Ralan'
+            ORDER BY o.tgl_operasi"
+        );
+        $operationStatement->execute([$noRawat]);
+        foreach ($operationStatement->fetchAll(\PDO::FETCH_ASSOC) as $row) {
+          $appendBilling('', $row['nm_perawatan'] ?: 'Tindakan Operasi', $row['total_operasi'], 1, 0, $row['total_operasi'], 'Operasi');
+        }
+        $operationMedicineStatement = $pdo->prepare(
+          "SELECT db.nama_brng, boo.hargasatuan, boo.jumlah,
+                  (boo.hargasatuan * boo.jumlah) AS total
+             FROM beri_obat_operasi boo
+             JOIN databarang db ON db.kode_brng = boo.kd_obat
+            WHERE boo.no_rawat = ?"
+        );
+        $operationMedicineStatement->execute([$noRawat]);
+        foreach ($operationMedicineStatement->fetchAll(\PDO::FETCH_ASSOC) as $row) {
+          $appendBilling('', $row['nama_brng'], $row['hargasatuan'], $row['jumlah'], 0, $row['total'], 'Operasi');
+        }
+
+        $appendBilling('', 'TOTAL TAGIHAN', 0, 0, 0, $total, 'Tagihan');
+
+        $receivableAccount = $pdo->prepare("SELECT nama_bayar,kd_rek,kd_pj FROM akun_piutang WHERE kd_pj='BPJ' LIMIT 1");
+        $receivableAccount->execute();
+        $receivable = $receivableAccount->fetch(\PDO::FETCH_ASSOC);
+        if (!$receivable || !$receivable['kd_rek']) {
+          throw new \RuntimeException('Rekening Piutang BPJS belum dikonfigurasi pada akun_piutang.');
+        }
+
+        $insertDetailReceivable = $pdo->prepare('INSERT INTO detail_piutang_pasien (no_rawat,nama_bayar,kd_pj,totalpiutang,sisapiutang,tgltempo) VALUES (?,?,?,?,?,?)');
+        $insertDetailReceivable->execute([$noRawat, $receivable['nama_bayar'], 'BPJ', $total, $total, $billingDate]);
+
+        $insertReceivable = $pdo->prepare('INSERT INTO piutang_pasien (no_rawat,tgl_piutang,no_rkm_medis,status,totalpiutang,uangmuka,sisapiutang,tgltempo) VALUES (?,?,?,\'Belum Lunas\',?,0,?,?)');
+        $insertReceivable->execute([$noRawat, $billingDate, $visit['no_rkm_medis'], $total, $total, $billingDate]);
+
+        $accountColumns = array_values(array_unique(array_column($components, 'account_column')));
+        $accountSql = 'SELECT '.implode(',', $accountColumns).' FROM set_akun_ralan LIMIT 1';
+        $revenueAccounts = $pdo->query($accountSql)->fetch(\PDO::FETCH_ASSOC);
+        if (!$revenueAccounts) {
+          throw new \RuntimeException('Pemetaan rekening rawat jalan belum tersedia.');
+        }
+
+        $journalSequence = $pdo->prepare(
+          "SELECT COALESCE(MAX(CONVERT(RIGHT(no_jurnal,6),SIGNED)),0)+1
+             FROM jurnal WHERE tgl_jurnal = ? FOR UPDATE"
+        );
+        $journalSequence->execute([$billingDate]);
+        $journalNumber = 'JR'.str_replace('-', '', $billingDate).str_pad((string) $journalSequence->fetchColumn(), 6, '0', STR_PAD_LEFT);
+        $userName = $this->core->getUserInfo('fullname', null, true);
+
+        $insertJournal = $pdo->prepare('INSERT INTO jurnal (no_jurnal,no_bukti,tgl_jurnal,jam_jurnal,jenis,keterangan) VALUES (?,?,?,?,\'U\',?)');
+        $insertJournal->execute([$journalNumber, $noRawat, $billingDate, $billingTime, 'PIUTANG PASIEN RAWAT JALAN '.$noRawat.', OLEH '.$userName]);
+
+        $journalLines = [$receivable['kd_rek'] => ['debit' => $total, 'credit' => 0.0]];
+        foreach ($components as $component) {
+          if ($component['amount'] <= 0) {
+            continue;
+          }
+          $account = $revenueAccounts[$component['account_column']] ?? '';
+          if ($account === '') {
+            throw new \RuntimeException('Rekening '.$component['account_column'].' belum dikonfigurasi.');
+          }
+          if (!isset($journalLines[$account])) {
+            $journalLines[$account] = ['debit' => 0.0, 'credit' => 0.0];
+          }
+          $journalLines[$account]['credit'] += $component['amount'];
+        }
+
+        $insertJournalLine = $pdo->prepare('INSERT INTO detailjurnal (no_jurnal,kd_rek,debet,kredit) VALUES (?,?,?,?)');
+        foreach ($journalLines as $account => $line) {
+          $insertJournalLine->execute([$journalNumber, $account, $line['debit'], $line['credit']]);
+        }
+
+        $billingCode = isset($_POST['kd_billing']) ? trim($_POST['kd_billing']) : '';
+        $userId = (int) $this->core->getUserInfo('id');
+
+        $updateStatus = $pdo->prepare("UPDATE reg_periksa SET status_bayar='Sudah Bayar' WHERE no_rawat=? AND status_bayar<>'Sudah Bayar'");
+        $updateStatus->execute([$noRawat]);
+        if ($updateStatus->rowCount() !== 1) {
+          throw new \RuntimeException('Status bayar gagal diperbarui.');
+        }
+
+        $pdo->commit();
+
+        // mlite_billing pada instalasi lama masih menggunakan MyISAM sehingga
+        // tidak boleh dianggap bagian dari transaksi finansial InnoDB. Perbarui
+        // jejak lama setelah commit, atau buat row baru bila belum tersedia.
+        try {
+          $existingMliteBilling = $pdo->prepare('SELECT 1 FROM mlite_billing WHERE no_rawat = ? LIMIT 1');
+          $existingMliteBilling->execute([$noRawat]);
+          if ($existingMliteBilling->fetchColumn()) {
+            $updateMliteBilling = $pdo->prepare(
+              "UPDATE mlite_billing
+                  SET kd_billing=?, jumlah_total=?, potongan=0,
+                      jumlah_harus_bayar=?, jumlah_bayar=0,
+                      tgl_billing=?, jam_billing=?, id_user=?, keterangan='Piutang BPJS'
+                WHERE no_rawat=?"
+            );
+            $updateMliteBilling->execute([
+              $billingCode, round($total), round($total), $billingDate,
+              $billingTime, $userId, $noRawat
+            ]);
+          } else {
+            $insertMliteBilling = $pdo->prepare(
+              "INSERT INTO mlite_billing
+               (kd_billing,no_rawat,jumlah_total,potongan,jumlah_harus_bayar,
+                jumlah_bayar,tgl_billing,jam_billing,id_user,keterangan)
+               VALUES (?,?,?,0,?,0,?,?,?,'Piutang BPJS')"
+            );
+            $insertMliteBilling->execute([
+              $billingCode, $noRawat, round($total), round($total),
+              $billingDate, $billingTime, $userId
+            ]);
+          }
+        } catch (\Throwable $mliteBillingException) {
+          return [
+            'ok' => true,
+            'message' => 'Billing BPJS berhasil disimpan, tetapi ringkasan mLITE gagal diperbarui: '.$mliteBillingException->getMessage(),
+            'no_nota' => $notaNumber
+          ];
+        }
+
+        return ['ok' => true, 'message' => 'Billing BPJS berhasil disimpan sebagai Piutang BPJS.', 'no_nota' => $notaNumber];
+      } catch (\Throwable $exception) {
+        if ($pdo->inTransaction()) {
+          $pdo->rollBack();
+        }
+        return ['ok' => false, 'message' => $exception->getMessage()];
+      }
+    }
+
+    /**
+     * Membuka kembali billing BPJS dengan jurnal pembatalan, mengikuti alur
+     * "Hapus Nota Salah" Khanza tanpa menghapus jejak jurnal sebelumnya.
+     */
+    private function reopenBpjsReceivableBilling($noRawat)
+    {
+      $pdo = QueryWrapper::pdo();
+      $pdo->setAttribute(\PDO::ATTR_ERRMODE, \PDO::ERRMODE_EXCEPTION);
+
+      try {
+        $pdo->beginTransaction();
+
+        $visitStatement = $pdo->prepare(
+          "SELECT no_rawat,no_rkm_medis,kd_pj,status_lanjut,status_bayar
+             FROM reg_periksa WHERE no_rawat=? FOR UPDATE"
+        );
+        $visitStatement->execute([$noRawat]);
+        $visit = $visitStatement->fetch(\PDO::FETCH_ASSOC);
+        if (!$visit) {
+          throw new \RuntimeException('Kunjungan pasien tidak ditemukan.');
+        }
+        if ($visit['kd_pj'] !== 'BPJ' || $visit['status_lanjut'] !== 'Ralan') {
+          throw new \RuntimeException('Buka billing ini hanya tersedia untuk piutang BPJS rawat jalan.');
+        }
+        if ($visit['status_bayar'] !== 'Sudah Bayar') {
+          throw new \RuntimeException('Billing pasien sudah berstatus Belum Bayar.');
+        }
+
+        $paidReceivable = $pdo->prepare('SELECT 1 FROM bayar_piutang WHERE no_rawat=? LIMIT 1');
+        $paidReceivable->execute([$noRawat]);
+        if ($paidReceivable->fetchColumn()) {
+          throw new \RuntimeException('Piutang sudah memiliki riwayat pembayaran/cicilan. Batalkan pembayaran piutang terlebih dahulu sebelum membuka billing.');
+        }
+
+        $journalStatement = $pdo->prepare(
+          "SELECT no_jurnal FROM jurnal
+            WHERE no_bukti=?
+              AND keterangan LIKE 'PIUTANG PASIEN RAWAT JALAN%'
+              AND keterangan NOT LIKE 'PEMBATALAN%'
+            ORDER BY tgl_jurnal DESC,jam_jurnal DESC,no_jurnal DESC LIMIT 1"
+        );
+        $journalStatement->execute([$noRawat]);
+        $sourceJournal = $journalStatement->fetchColumn();
+        if (!$sourceJournal) {
+          throw new \RuntimeException('Jurnal piutang BPJS asal tidak ditemukan; billing tidak dibuka untuk mencegah selisih akuntansi.');
+        }
+
+        $lineStatement = $pdo->prepare('SELECT kd_rek,debet,kredit FROM detailjurnal WHERE no_jurnal=?');
+        $lineStatement->execute([$sourceJournal]);
+        $sourceLines = $lineStatement->fetchAll(\PDO::FETCH_ASSOC);
+        if (!$sourceLines) {
+          throw new \RuntimeException('Detail jurnal piutang BPJS asal tidak ditemukan.');
+        }
+
+        $debit = 0.0;
+        $credit = 0.0;
+        foreach ($sourceLines as $line) {
+          $debit += (float) $line['debet'];
+          $credit += (float) $line['kredit'];
+        }
+        if (abs($debit - $credit) > 0.01) {
+          throw new \RuntimeException('Jurnal asal tidak seimbang; pembukaan billing dibatalkan.');
+        }
+
+        $date = date('Y-m-d');
+        $time = date('H:i:s');
+        $sequence = $pdo->prepare(
+          "SELECT COALESCE(MAX(CONVERT(RIGHT(no_jurnal,6),SIGNED)),0)+1
+             FROM jurnal WHERE tgl_jurnal=? FOR UPDATE"
+        );
+        $sequence->execute([$date]);
+        $reversalJournal = 'JR'.str_replace('-', '', $date).str_pad((string) $sequence->fetchColumn(), 6, '0', STR_PAD_LEFT);
+        $userName = $this->core->getUserInfo('fullname', null, true);
+
+        $insertJournal = $pdo->prepare(
+          "INSERT INTO jurnal (no_jurnal,no_bukti,tgl_jurnal,jam_jurnal,jenis,keterangan)
+           VALUES (?,?,?,?, 'U', ?)"
+        );
+        $insertJournal->execute([
+          $reversalJournal,
+          $noRawat,
+          $date,
+          $time,
+          'PEMBATALAN PIUTANG PASIEN RAWAT JALAN '.$noRawat.', DIBATALKAN OLEH '.$userName
+        ]);
+
+        $insertLine = $pdo->prepare('INSERT INTO detailjurnal (no_jurnal,kd_rek,debet,kredit) VALUES (?,?,?,?)');
+        foreach ($sourceLines as $line) {
+          $insertLine->execute([
+            $reversalJournal,
+            $line['kd_rek'],
+            (float) $line['kredit'],
+            (float) $line['debet']
+          ]);
+        }
+
+        foreach (['piutang_pasien', 'detail_piutang_pasien', 'nota_jalan', 'detail_nota_jalan', 'billing', 'mlite_billing'] as $table) {
+          $delete = $pdo->prepare("DELETE FROM {$table} WHERE no_rawat=?");
+          $delete->execute([$noRawat]);
+        }
+
+        $update = $pdo->prepare("UPDATE reg_periksa SET status_bayar='Belum Bayar' WHERE no_rawat=? AND status_bayar='Sudah Bayar'");
+        $update->execute([$noRawat]);
+        if ($update->rowCount() !== 1) {
+          throw new \RuntimeException('Status bayar tidak berhasil dibuka kembali.');
+        }
+
+        $pdo->commit();
+        return [
+          'ok' => true,
+          'message' => 'Billing BPJS berhasil dibuka kembali.',
+          'jurnal_pembatalan' => $reversalJournal
+        ];
+      } catch (\Throwable $exception) {
+        if ($pdo->inTransaction()) {
+          $pdo->rollBack();
+        }
+        return ['ok' => false, 'message' => $exception->getMessage()];
+      }
+    }
+
+    public function postOpenBilling()
+    {
+      header('Content-Type: application/json; charset=utf-8');
+      $noRawat = isset($_POST['no_rawat']) ? trim((string) $_POST['no_rawat']) : '';
+      if ($noRawat === '') {
+        echo json_encode(['ok' => false, 'message' => 'Nomor rawat kosong.']);
+        exit();
+      }
+      echo json_encode($this->reopenBpjsReceivableBilling($noRawat));
+      exit();
+    }
+
     public function postSave()
     {
+      $noRawat = isset($_POST['no_rawat']) ? trim($_POST['no_rawat']) : '';
+      $visit = $this->db('reg_periksa')->where('no_rawat', $noRawat)->oneArray();
+      if ($visit && $visit['kd_pj'] === 'BPJ') {
+        header('Content-Type: application/json; charset=utf-8');
+        echo json_encode($this->saveBpjsReceivableBilling($noRawat));
+        exit();
+      }
+
       $_POST['id_user']	= $this->core->getUserInfo('id');
 
       if($this->settings('keuangan', 'jurnal_kasir') == 1) {

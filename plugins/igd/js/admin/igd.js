@@ -8,6 +8,25 @@ $("#notif").hide();
 $('#provider').hide();
 $('#aturan_pakai').hide();
 
+$(document).on('ajaxError.billingLock', function (event, xhr) {
+  if (xhr.status !== 409) return;
+  var response = xhr.responseJSON;
+  if (!response && xhr.responseText) { try { response = JSON.parse(xhr.responseText); } catch (ignore) { return; } }
+  if (response && response.billing_locked) bootbox.alert(response.message);
+});
+
+var igdFilterState = { periode_rawat_jalan: '', periode_rawat_jalan_akhir: '', status_periksa: '' };
+$('#manage').on('click', '#submit_periode_rawat_jalan, #belum_periode_rawat_jalan, #selesai_periode_rawat_jalan, #lunas_periode_rawat_jalan', function () {
+  var statusMap = { submit_periode_rawat_jalan: '', belum_periode_rawat_jalan: 'belum', selesai_periode_rawat_jalan: 'selesai', lunas_periode_rawat_jalan: 'lunas' };
+  igdFilterState = { periode_rawat_jalan: $('input[name=periode_rawat_jalan]').val() || '', periode_rawat_jalan_akhir: $('input[name=periode_rawat_jalan_akhir]').val() || '', status_periksa: statusMap[this.id] || '' };
+});
+$.ajaxPrefilter(function (options, originalOptions) {
+  if ((options.url || '').indexOf('/igd/display') === -1) return;
+  var data = originalOptions.data;
+  if (data && typeof data === 'object' && Object.prototype.hasOwnProperty.call(data, 'periode_rawat_jalan')) { igdFilterState = $.extend({}, igdFilterState, data); return; }
+  options.data = $.param($.extend({}, igdFilterState, data || {}));
+});
+
 // Buka tindakan dalam modal dari form SOAP pasien yang sedang aktif.
 $(document).on('click', '#form_soap #buka_tindakan_soap', function(event){
   event.preventDefault();

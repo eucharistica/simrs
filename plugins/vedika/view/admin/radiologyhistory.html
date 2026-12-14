@@ -1,0 +1,97 @@
+<div class="modal-header">
+  <button type="button" class="close" data-dismiss="modal" aria-label="Tutup"><span aria-hidden="true">&times;</span></button>
+  <h4 class="modal-title"><i class="fa fa-picture-o"></i> Lampirkan Riwayat Radiologi</h4>
+</div>
+<div class="modal-body">
+  {if: $radiology.error}
+    <div class="alert alert-danger">{$radiology.error}</div>
+  {else}
+    <div class="alert alert-info" style="padding:10px;">
+      Pilih expertise radiologi dari kunjungan lain pasien yang sama untuk dilampirkan pada klaim
+      <strong>{$radiology.target_no_rawat}</strong>. Data sumber tidak disalin atau diubah.
+    </div>
+    <form id="form_radiology_history" method="post" action="{$radiology.save_url}">
+      <div class="table-responsive" style="max-height:560px;overflow:auto;">
+        <table class="table table-bordered table-condensed table-hover">
+          <thead>
+            <tr>
+              <th width="38"><input type="checkbox" id="check_all_radiology_history" aria-label="Pilih semua expertise yang tersedia"></th>
+              <th width="165">Kunjungan sumber</th>
+              <th width="145">Tanggal pemeriksaan</th>
+              <th width="300">Pemeriksaan</th>
+              <th>Hasil expertise</th>
+            </tr>
+          </thead>
+          <tbody>
+            {if: !empty($radiology.history)}
+              {loop: $radiology.history}
+              <tr class="{if: !$value.has_result}text-muted{/if}">
+                <td>
+                  <input type="checkbox" class="radiology-history-item" name="radiology_items[]"
+                    value="{$value.selection_key}" {if: $value.selected}checked{/if} {if: !$value.has_result}disabled{/if}
+                    aria-label="Lampirkan radiologi {$value.tgl_periksa}">
+                </td>
+                <td><strong>{$value.no_rawat}</strong><br><small>{$value.tgl_kunjungan} · {$value.status_lanjut}</small></td>
+                <td>{$value.tgl_periksa}<br><small>{$value.jam}</small></td>
+                <td>{?=nl2br(htmlspecialchars($value.pemeriksaan, ENT_QUOTES, 'UTF-8'))?}</td>
+                <td>
+                  {if: $value.has_result}
+                    <div class="radiology-history-result">{?=$value.hasil_html?}</div>
+                  {else}
+                    <span class="label label-default">Expertise belum tersedia</span>
+                  {/if}
+                </td>
+              </tr>
+              {/loop}
+            {else}
+              <tr><td colspan="5" class="text-center text-muted">Riwayat radiologi dari kunjungan lain tidak ditemukan.</td></tr>
+            {/if}
+          </tbody>
+        </table>
+      </div>
+    </form>
+  {/if}
+</div>
+<div class="modal-footer">
+  {if: !$radiology.error && !empty($radiology.history)}
+    <button type="submit" form="form_radiology_history" class="btn btn-primary" id="save_radiology_history_button">
+      <i class="fa fa-paperclip"></i> Simpan Lampiran
+    </button>
+  {/if}
+  <button type="button" class="btn btn-default" data-dismiss="modal">Tutup</button>
+</div>
+<script>
+(function ($) {
+  $('#check_all_radiology_history').on('change', function () {
+    $('.radiology-history-item:not(:disabled)').prop('checked', this.checked);
+  });
+  $('#form_radiology_history').on('submit', function (event) {
+    event.preventDefault();
+    var form = $(this);
+    var button = $('#save_radiology_history_button');
+    button.prop('disabled', true).html('<i class="fa fa-spinner fa-spin"></i> Menyimpan...');
+    $.post(form.attr('action'), form.serialize())
+      .done(function (response) {
+        if (typeof response === 'string') {
+          try { response = JSON.parse(response); }
+          catch (e) { alert('Respons server tidak valid: ' + response.substring(0, 500)); return; }
+        }
+        if (!response || !response.ok) {
+          alert(response && response.message ? response.message : 'Gagal menyimpan lampiran radiologi.');
+          return;
+        }
+        alert(response.message);
+        $('#radiologyHistoryModal').modal('hide');
+      })
+      .fail(function (xhr) {
+        var message = 'Gagal menyimpan lampiran radiologi.';
+        if (xhr.responseJSON && xhr.responseJSON.message) message = xhr.responseJSON.message;
+        else if (xhr.responseText) message += '\nRespons server: ' + xhr.responseText.substring(0, 700);
+        alert(message);
+      })
+      .always(function () {
+        button.prop('disabled', false).html('<i class="fa fa-paperclip"></i> Simpan Lampiran');
+      });
+  });
+})(jQuery);
+</script>

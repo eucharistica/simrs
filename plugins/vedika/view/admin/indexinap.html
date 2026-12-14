@@ -117,9 +117,9 @@
                           <br><br>
                         {/if}
                         {if: $value.grouping_error}
-                          <div class="alert alert-danger" style="margin:8px 0 4px; padding:7px; min-width:230px;">
+                          <div class="alert {if: $value.grouping_error.transient}alert-warning{else}alert-danger{/if}" style="margin:8px 0 4px; padding:7px; min-width:230px;">
                             <i class="fa fa-exclamation-triangle"></i>
-                            <strong>Perbaiki, dan kirim ulang</strong><br>
+                            <strong>{if: $value.grouping_error.transient}Layanan E-Klaim sedang bermasalah{else}Perbaiki, dan kirim ulang{/if}</strong><br>
                             {$value.grouping_error.message}
                           </div>
                         {/if}
@@ -225,6 +225,7 @@
                           <tr>
                             <td><a href="{?=url([ADMIN,'vedika','labhistory',convertNorawat($value.no_rawat)])?}" data-toggle="modal" data-target="#labHistoryModal" class="btn btn-warning btn-xs js-lab-history"><i class="fa fa-flask"></i> Ambil Riwayat Lab</a><br><br></td>
                           </tr>
+                          <tr><td><a href="{?=url([ADMIN,'vedika','radiologyhistory',convertNorawat($value.no_rawat)])?}" class="btn btn-primary btn-xs js-radiology-history"><i class="fa fa-picture-o"></i> Ambil Riwayat Radiologi</a><br><br></td></tr>
                           {if: $value.kelas_rawat_mismatch}
                           <tr><td><span class="label label-danger"><i class="fa fa-exclamation-triangle"></i> {$value.kelas_rawat_alert}</span><br><br></td></tr>
                           {/if}

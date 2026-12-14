@@ -10,6 +10,34 @@ $('#aturan_pakai').hide();
 $("#tanggal_keluar").hide();
 $("#diagnosa_keluar").hide();
 
+// Tampilkan alasan penolakan saat billing kunjungan sudah ditutup.
+$(document).on('ajaxError.billingLock', function (event, xhr) {
+  if (xhr.status !== 409) return;
+  var response = xhr.responseJSON;
+  if (!response && xhr.responseText) {
+    try { response = JSON.parse(xhr.responseText); } catch (ignore) { return; }
+  }
+  if (response && response.billing_locked) bootbox.alert(response.message);
+});
+
+var rawatInapFilterState = { periode_rawat_inap: '', periode_rawat_inap_akhir: '', status_pulang: '', status_periksa: '' };
+$('#manage').on('click', '#submit_periode_rawat_inap, #masuk_periode_rawat_inap, #pulang_periode_rawat_inap, #lunas_periode_rawat_inap', function () {
+  var statusMap = {
+    submit_periode_rawat_inap: { status_pulang: 'all', status_periksa: '' },
+    masuk_periode_rawat_inap: { status_pulang: 'masuk', status_periksa: '' },
+    pulang_periode_rawat_inap: { status_pulang: 'pulang', status_periksa: '' },
+    lunas_periode_rawat_inap: { status_pulang: '-', status_periksa: 'lunas' }
+  };
+  var selected = statusMap[this.id] || { status_pulang: '', status_periksa: '' };
+  rawatInapFilterState = { periode_rawat_inap: $('input[name=periode_rawat_inap]').val() || '', periode_rawat_inap_akhir: $('input[name=periode_rawat_inap_akhir]').val() || '', status_pulang: selected.status_pulang, status_periksa: selected.status_periksa };
+});
+$.ajaxPrefilter(function (options, originalOptions) {
+  if ((options.url || '').indexOf('/rawat_inap/display') === -1) return;
+  var data = originalOptions.data;
+  if (data && typeof data === 'object' && Object.prototype.hasOwnProperty.call(data, 'periode_rawat_inap')) { rawatInapFilterState = $.extend({}, rawatInapFilterState, data); return; }
+  options.data = $.param($.extend({}, rawatInapFilterState, data || {}));
+});
+
 // tombol buka form diklik
 $("#index").on('click', '#bukaform', function(){
   var baseURL = mlite.url + '/' + mlite.admin;

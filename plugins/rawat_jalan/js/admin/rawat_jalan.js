@@ -8,6 +8,66 @@ $("#notif").hide();
 $('#provider').hide();
 $('#aturan_pakai').hide();
 
+// Tampilkan alasan penolakan saat billing kunjungan sudah ditutup.
+$(document).on('ajaxError.billingLock', function (event, xhr) {
+  if (xhr.status !== 409) return;
+  var response = xhr.responseJSON;
+  if (!response && xhr.responseText) {
+    try { response = JSON.parse(xhr.responseText); } catch (ignore) { return; }
+  }
+  if (response && response.billing_locked) bootbox.alert(response.message);
+});
+
+var rawatJalanFilter = {
+  periode_rawat_jalan: $('#filter_rawat_jalan [name=periode_rawat_jalan]').val() || '',
+  periode_rawat_jalan_akhir: $('#filter_rawat_jalan [name=periode_rawat_jalan_akhir]').val() || '',
+  kd_poli: $('#filter_rawat_jalan [name=filter_kd_poli]').val() || '',
+  kd_dokter: $('#filter_rawat_jalan [name=filter_kd_dokter]').val() || '',
+  status_periksa: $('#filter_rawat_jalan [name=status_periksa]').val() || '',
+  status_bayar: $('#filter_rawat_jalan [name=status_bayar]').val() || ''
+};
+
+function getRawatJalanFilter() {
+  rawatJalanFilter = {
+    periode_rawat_jalan: $('#filter_rawat_jalan [name=periode_rawat_jalan]').val() || '',
+    periode_rawat_jalan_akhir: $('#filter_rawat_jalan [name=periode_rawat_jalan_akhir]').val() || '',
+    kd_poli: $('#filter_rawat_jalan [name=filter_kd_poli]').val() || '',
+    kd_dokter: $('#filter_rawat_jalan [name=filter_kd_dokter]').val() || '',
+    status_periksa: $('#filter_rawat_jalan [name=status_periksa]').val() || '',
+    status_bayar: $('#filter_rawat_jalan [name=status_bayar]').val() || ''
+  };
+  return rawatJalanFilter;
+}
+
+// Semua refresh daftar memakai filter terakhir, termasuk setelah menutup pasien.
+$.ajaxPrefilter(function (options, originalOptions) {
+  if ((options.url || '').indexOf('/rawat_jalan/display') === -1) return;
+  var data = originalOptions.data;
+  if (data && typeof data === 'object' && Object.prototype.hasOwnProperty.call(data, 'periode_rawat_jalan')) {
+    rawatJalanFilter = $.extend({}, rawatJalanFilter, data);
+    return;
+  }
+  options.data = $.param($.extend({}, rawatJalanFilter, data || {}));
+});
+
+$('#manage').on('submit', '#filter_rawat_jalan', function (event) {
+  event.preventDefault();
+  var filter = getRawatJalanFilter();
+  if (!filter.periode_rawat_jalan || !filter.periode_rawat_jalan_akhir) {
+    bootbox.alert('Tanggal awal dan tanggal akhir harus diisi.');
+    return;
+  }
+  var button = $('#cari_rawat_jalan').prop('disabled', true).html('<i class="fa fa-refresh fa-spin"></i> Memuat');
+  $.post(mlite.url + '/' + mlite.admin + '/rawat_jalan/display?t=' + mlite.token, filter, function (data) {
+    $('#display').html(data).show();
+    $('#form_rincian, #form_soap, #form_sep, #form_kontrol, #rincian, #soap, #sep, #surat_kontrol').hide();
+  }).fail(function () {
+    bootbox.alert('Data kunjungan gagal dimuat. Silakan coba kembali.');
+  }).always(function () {
+    button.prop('disabled', false).html('<i class="fa fa-search"></i> Cari');
+  });
+});
+
 // Klik nomor kunjungan langsung membuka SOAP pasien tersebut.
 $("#display").on("click", ".buka_soap", function(event){
   event.preventDefault();

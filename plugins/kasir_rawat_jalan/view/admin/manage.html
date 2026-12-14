@@ -2,34 +2,74 @@
   <div class="col-md-12">
     <div class="panel panel-default">
       <div class="panel-heading">
-        <div class="btn-group pull-right" style="margin-top:-8px;">
-          <span class="btn btn-sm dropdown-toggle" data-toggle="dropdown">
-            <i class="fa fa-calendar"></i><span class="hidden-xs"> Periode Rawat Jalan</span>
-          </span>
-          <ul class="dropdown-menu dropdown-menu-right">
-            <li style="padding-left:5px;padding-right:5px;">
-              <input type="text" id="periode_rawat_jalan" class="form-control periode_rawat_jalan" name="periode_rawat_jalan" required>
-            </li>
-            <li style="padding-left:5px;padding-right:5px;margin-top:5px;">
-              <input type="text" id="periode_rawat_jalan_akhir" class="form-control periode_rawat_jalan" name="periode_rawat_jalan_akhir" required>
-            </li>
-            <li style="padding-left:5px;padding-right:5px;margin-top:5px;">
-              <div id="submit_periode_rawat_jalan" class="btn btn-primary btn-block">Semua</div>
-            </li>
-            <li style="padding-left:5px;padding-right:5px;margin-top:5px;">
-              <div id="belum_periode_rawat_jalan" class="btn btn-primary btn-block">Belum Diperiksa</div>
-            </li>
-            <li style="padding-left:5px;padding-right:5px;margin-top:5px;">
-              <div id="selesai_periode_rawat_jalan" class="btn btn-primary btn-block">Selesai Diperiksa</div>
-            </li>
-            <li style="padding-left:5px;padding-right:5px;margin-top:5px;">
-              <div id="lunas_periode_rawat_jalan" class="btn btn-primary btn-block">Sudah Bayar</div>
-            </li>
-          </ul>
-        </div>
         <h3 class="panel-title">Kelola Pasien</h3>
       </div>
       <div class="panel-body">
+        <form id="filter_kasir_rawat_jalan" class="well well-sm" style="margin-bottom:15px;" autocomplete="off">
+          <div class="row">
+            <div class="col-sm-6 col-md-2">
+              <div class="form-group">
+                <label for="periode_rawat_jalan">Tanggal Awal</label>
+                <input type="text" id="periode_rawat_jalan" class="form-control periode_rawat_jalan" name="periode_rawat_jalan" value="{$rawat_jalan.filter.tanggal_awal}" required>
+              </div>
+            </div>
+            <div class="col-sm-6 col-md-2">
+              <div class="form-group">
+                <label for="periode_rawat_jalan_akhir">Tanggal Akhir</label>
+                <input type="text" id="periode_rawat_jalan_akhir" class="form-control periode_rawat_jalan" name="periode_rawat_jalan_akhir" value="{$rawat_jalan.filter.tanggal_akhir}" required>
+              </div>
+            </div>
+            <div class="col-sm-6 col-md-2">
+              <div class="form-group">
+                <label for="filter_kd_poli">Poliklinik</label>
+                <select id="filter_kd_poli" class="form-control" name="kd_poli">
+                  <option value="">Semua Poliklinik</option>
+                  {loop: $rawat_jalan.poliklinik}
+                  <option value="{$value.kd_poli}" {if: $rawat_jalan.filter.kd_poli == $value.kd_poli}selected{/if}>{$value.nm_poli}</option>
+                  {/loop}
+                </select>
+              </div>
+            </div>
+            <div class="col-sm-6 col-md-2">
+              <div class="form-group">
+                <label for="filter_kd_dokter">Dokter</label>
+                <select id="filter_kd_dokter" class="form-control" name="kd_dokter">
+                  <option value="">Semua Dokter</option>
+                  {loop: $rawat_jalan.dokter}
+                  <option value="{$value.kd_dokter}" {if: $rawat_jalan.filter.kd_dokter == $value.kd_dokter}selected{/if}>{$value.nm_dokter}</option>
+                  {/loop}
+                </select>
+              </div>
+            </div>
+            <div class="col-sm-6 col-md-2">
+              <div class="form-group">
+                <label for="filter_status_periksa">Status Periksa</label>
+                <select id="filter_status_periksa" class="form-control" name="status_periksa">
+                  <option value="">Semua Status</option>
+                  <option value="belum" {if: $rawat_jalan.filter.status_periksa == 'belum'}selected{/if}>Belum Diperiksa</option>
+                  <option value="selesai" {if: $rawat_jalan.filter.status_periksa == 'selesai'}selected{/if}>Selesai Diperiksa</option>
+                </select>
+              </div>
+            </div>
+            <div class="col-sm-6 col-md-2">
+              <div class="form-group">
+                <label for="filter_status_bayar">Status Bayar</label>
+                <select id="filter_status_bayar" class="form-control" name="status_bayar">
+                  <option value="">Semua Pembayaran</option>
+                  <option value="Belum Bayar" {if: $rawat_jalan.filter.status_bayar == 'Belum Bayar'}selected{/if}>Belum Bayar</option>
+                  <option value="Sudah Bayar" {if: $rawat_jalan.filter.status_bayar == 'Sudah Bayar'}selected{/if}>Sudah Bayar</option>
+                </select>
+              </div>
+            </div>
+          </div>
+          <div class="row">
+            <div class="col-sm-6 col-md-2 col-md-offset-10">
+              <button type="submit" id="filter_rawat_jalan" class="btn btn-primary btn-block">
+                <i class="fa fa-search" aria-hidden="true"></i> Cari
+              </button>
+            </div>
+          </div>
+        </form>
         <div class="row">
           <div id="notif"></div>
         </div>
@@ -51,7 +91,6 @@
 <script type="text/javascript">
    $(function () {
        $('.periode_rawat_jalan').datetimepicker({
-         defaultDate: '{?=date('Y-m-d')?}',
          format: 'YYYY-MM-DD',
          locale: 'id'
        });

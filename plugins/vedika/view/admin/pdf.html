@@ -1751,6 +1751,27 @@
         </td>
       </tr>
       {/if}
+      {if: $catatan_observasi_nyeri}
+      <tr class="isi">
+        <td valign="top" width="20%">Catatan Observasi Nyeri</td>
+        <td valign="top" width="1%" align="center">:</td>
+        <td valign="top" width="79%">
+          <table width="100%" border="1" align="center" cellpadding="3px" cellspacing="0" class="tbl_form">
+            <tr align="center">
+              <td bgcolor="#FFFAF8" width="25%">Tanggal/Jam</td><td bgcolor="#FFFAF8" width="15%">TD</td><td bgcolor="#FFFAF8" width="15%">Nadi</td><td bgcolor="#FFFAF8" width="15%">Suhu</td><td bgcolor="#FFFAF8" width="15%">Respirasi</td><td bgcolor="#FFFAF8" width="15%">Petugas</td>
+            </tr>
+            {loop: $catatan_observasi_nyeri}
+            <tr>
+              <td>{$value.tgl_perawatan} {$value.jam_rawat}</td><td>{$value.td}</td><td>{$value.nadi}</td><td>{$value.suhu}</td><td>{$value.respirasi}</td><td>{$value.nip}</td>
+            </tr>
+            <tr bgcolor="#FFFAF8">
+              <td>NIPS: {$value.nips}</td><td>FLACC: {$value.flacc}</td><td>Wong-Baker: {$value.wong_baker}</td><td>NRS: {$value.nrs}</td><td>Comfort Scale: {$value.comfort_scale}</td><td>Keterangan: {$value.keterangan}</td>
+            </tr>
+            {/loop}
+          </table>
+        </td>
+      </tr>
+      {/if}
       {if: $rawat_jl_dr}
       <tr class="isi">
         <td valign="top" width="20%">Tindakan Rawat Jalan Dokter</td>

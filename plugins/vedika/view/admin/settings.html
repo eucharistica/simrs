@@ -61,6 +61,17 @@
                         <option value="desktop" {if: $settings.vedika.billing == 'desktop'}selected{/if}>Desktop</option>
                       </select>
                     </div>
+                    <div class="form-group">
+                      <label>Pengecualian Berkas Wajib per No. Rawat</label>
+                      <textarea name="vedika[required_document_exclusions]" class="form-control" rows="6" placeholder="2026/11/04/000123|022,007">{$settings.vedika.required_document_exclusions}</textarea>
+                      <p class="help-block">
+                        Satu kunjungan per baris dengan format <code>no_rawat|kode_berkas</code>.
+                        Pisahkan beberapa kode dengan koma. Kode: <code>022</code> SHK,
+                        <code>007</code> CTG, <code>023</code> Partograf, dan
+                        <code>039</code> Bilinorm. Berkas tetap ditampilkan sebagai
+                        notifikasi, tetapi tidak mengunci Set Status.
+                      </p>
+                    </div>
                     <input type="submit" name="save" class="btn btn-primary" value="Simpan" />
                 </div>
             </div>

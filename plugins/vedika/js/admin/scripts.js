@@ -4,6 +4,16 @@
 
   if (!$) return;
 
+  // Surface the backend billing lock instead of showing a generic AJAX error.
+  $(document).on('ajaxError.billingLock', function (event, xhr) {
+    if (xhr.status !== 409) return;
+    var response = xhr.responseJSON;
+    if (!response && xhr.responseText) {
+      try { response = JSON.parse(xhr.responseText); } catch (ignore) { return; }
+    }
+    if (response && response.billing_locked) bootbox.alert(response.message);
+  });
+
   var configs = [
     { kind: 'ralan', modal: '#tindakanRalanModal', trigger: '.js-tindakan-ralan', prefix: 'rr', searchUrl: 'tindakanlayananralan', saveUrl: 'savetindakanralan', tablePrefix: 'rawat_jl' },
     { kind: 'ranap', modal: '#tindakanRanapModal', trigger: '.js-tindakan-ranap', prefix: 'tr', searchUrl: 'tindakanlayanan', saveUrl: 'savetindakanranap', tablePrefix: 'rawat_inap' }
@@ -217,6 +227,56 @@
   };
 
   $(function () { setTimeout(function () { shared(); initCppt(); }, 0); });
+}(window.jQuery));
+
+/* Shared radiology-history attachment modal for every Vedika list page. */
+(function ($) {
+  'use strict';
+  if (!$) return;
+
+  var modalId = 'radiologyHistoryModal';
+  var $lastTrigger = $();
+
+  function ensureModal() {
+    if (!document.getElementById(modalId)) {
+      $('<div>', {
+        id: modalId,
+        'class': 'modal fade',
+        tabindex: '-1',
+        role: 'dialog',
+        'aria-label': 'Lampirkan riwayat radiologi'
+      }).html('<div class="modal-dialog modal-lg" role="document"><div class="modal-content"></div></div>')
+        .appendTo(document.body)
+        .on('hidden.bs.modal', function () {
+          $(this).find('.modal-content').empty();
+          if ($lastTrigger.length) $lastTrigger.trigger('focus');
+        });
+    }
+    return $('#' + modalId);
+  }
+
+  $(document).off('click.vedikaRadiologyHistory', '.js-radiology-history')
+    .on('click.vedikaRadiologyHistory', '.js-radiology-history', function (event) {
+      event.preventDefault();
+      var $trigger = $(this);
+      var $modal = ensureModal();
+      var url = $trigger.attr('href');
+      $lastTrigger = $trigger;
+      $modal.find('.modal-content').html(
+        '<div class="modal-body text-center" aria-live="polite">' +
+        '<i class="fa fa-spinner fa-spin" aria-hidden="true"></i> Memuat riwayat radiologi...</div>'
+      );
+      $modal.modal('show');
+      $modal.find('.modal-content').load(url, function (response, status) {
+        if (status === 'error') {
+          $(this).html(
+            '<div class="modal-header"><button type="button" class="close" data-dismiss="modal">&times;</button>' +
+            '<h4 class="modal-title">Riwayat Radiologi</h4></div>' +
+            '<div class="modal-body"><div class="alert alert-danger">Riwayat radiologi gagal dimuat. Silakan coba kembali.</div></div>'
+          );
+        }
+      });
+    });
 }(window.jQuery));
 
 /* Shared read-only APS / informed-consent TTE viewer. */

@@ -49,3 +49,110 @@ th, td {
 .badge-inverse:hover {
   background-color: #1a1a1a;
 }
+
+/* Shared Vedika radiology-history attachment modal. */
+#radiologyHistoryModal .modal-dialog {
+  width: 94%;
+  max-width: 1180px;
+  margin: 20px auto;
+}
+
+#radiologyHistoryModal .modal-content {
+  overflow: hidden;
+  border: 0;
+  border-radius: 8px;
+  box-shadow: 0 18px 50px rgba(25, 45, 70, 0.28);
+}
+
+#radiologyHistoryModal .modal-header {
+  padding: 15px 18px;
+  color: #fff;
+  background: #2868a5;
+  border: 0;
+}
+
+#radiologyHistoryModal .modal-header .close {
+  min-width: 36px;
+  min-height: 36px;
+  color: #fff;
+  text-shadow: none;
+  opacity: 1;
+}
+
+#radiologyHistoryModal .modal-body {
+  max-height: calc(100vh - 155px);
+  padding: 16px;
+  overflow: auto;
+  background: #f4f7fa;
+}
+
+#radiologyHistoryModal .modal-body .alert-info {
+  color: #244d6c;
+  background: #eaf4fc;
+  border-color: #b9d9ef;
+}
+
+#radiologyHistoryModal .table-responsive {
+  overflow: auto;
+  background: #fff;
+  border: 1px solid #d9e2ea;
+  border-radius: 5px;
+}
+
+#radiologyHistoryModal table {
+  margin-bottom: 0;
+}
+
+#radiologyHistoryModal thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  color: #27445f;
+  vertical-align: middle !important;
+  background: #e9eff5;
+}
+
+#radiologyHistoryModal tbody td {
+  overflow-wrap: anywhere;
+  vertical-align: top !important;
+}
+
+#radiologyHistoryModal .radiology-history-result {
+  max-height: 170px;
+  overflow: auto;
+  line-height: 1.45;
+  white-space: normal;
+}
+
+#radiologyHistoryModal input[type="checkbox"] {
+  width: 17px;
+  height: 17px;
+}
+
+#radiologyHistoryModal .modal-footer {
+  padding: 12px 16px;
+  background: #fff;
+  border-top: 1px solid #dce4eb;
+}
+
+@media (max-width: 767px) {
+  #radiologyHistoryModal .modal-dialog {
+    width: 100%;
+    min-height: 100vh;
+    margin: 0;
+  }
+
+  #radiologyHistoryModal .modal-content {
+    min-height: 100vh;
+    border-radius: 0;
+  }
+
+  #radiologyHistoryModal .modal-body {
+    max-height: calc(100vh - 145px);
+    padding: 10px;
+  }
+
+  #radiologyHistoryModal table {
+    min-width: 900px;
+  }
+}

@@ -119,6 +119,7 @@ class Admin extends AdminModule
 
     public function postSaveDetail()
     {
+      \Systems\Lib\BillingGuard::enforceOpen($_POST['no_rawat'] ?? '');
       if($_POST['kat'] == 'tindakan') {
         $jns_perawatan = $this->db('jns_perawatan')->where('kd_jenis_prw', $_POST['kd_jenis_prw'])->oneArray();
         $this->db('rawat_jl_dr')->save([
@@ -400,6 +401,7 @@ class Admin extends AdminModule
 
     public function postHapusDetail()
     {
+      \Systems\Lib\BillingGuard::enforceOpen($_POST['no_rawat'] ?? '');
       $table = in_array($_POST['provider'] ?? '', ['rawat_jl_dr','rawat_jl_pr','rawat_jl_drpr'], true) ? $_POST['provider'] : '';
       $conditions = [
         'no_rawat' => $_POST['no_rawat'],
@@ -457,6 +459,7 @@ class Admin extends AdminModule
 
     public function postHapusResep()
     {
+      \Systems\Lib\BillingGuard::enforceOpen($_POST['no_rawat'] ?? '', ['no_resep' => $_POST['no_resep'] ?? '']);
       $ownerConditions = ['no_resep' => $_POST['no_resep'], 'no_rawat' => $_POST['no_rawat'] ?? ''];
       if (!$this->canDeleteOwnedRow('resep_obat', $ownerConditions)) { http_response_code(403); exit(); }
       if(isset($_POST['kd_jenis_prw'])) {
@@ -490,6 +493,7 @@ class Admin extends AdminModule
 
     public function postSaveCopyResep()
     {
+      \Systems\Lib\BillingGuard::enforceOpen($_POST['no_rawat'] ?? '');
       $_POST['kode_brng'] = json_decode($_POST['kode_brng'], true);
       $_POST['jml'] = json_decode($_POST['jml'], true);
       $_POST['aturan_pakai'] = json_decode($_POST['aturan_pakai'], true);
@@ -780,6 +784,7 @@ class Admin extends AdminModule
 
     public function postHapusNomorPermintaanLaboratorium()
     {
+      \Systems\Lib\BillingGuard::enforceOpen($_POST['no_rawat'] ?? '', ['noorder' => $_POST['noorder'] ?? '']);
       if (!$this->canDeleteOwnedRow('permintaan_lab', ['no_rawat'=>$_POST['no_rawat'], 'noorder'=>$_POST['noorder']])) { http_response_code(403); exit(); }
       $this->db('permintaan_lab')
       ->where('no_rawat', $_POST['no_rawat'])
@@ -793,6 +798,7 @@ class Admin extends AdminModule
 
     public function postHapusPermintaanLaboratorium()
     {
+      \Systems\Lib\BillingGuard::enforceOpen($_POST['no_rawat'] ?? '', ['noorder' => $_POST['noorder'] ?? '']);
       $parent = $this->db('permintaan_lab')->where('noorder', $_POST['noorder'])->oneArray();
       if (!$parent || !$this->canDeleteOwnedRow('permintaan_lab', ['noorder'=>$_POST['noorder']])) { http_response_code(403); exit(); }
       $this->db('permintaan_pemeriksaan_lab')
@@ -818,6 +824,7 @@ class Admin extends AdminModule
 
     public function postHapusDetailPermintaan()
     {
+      \Systems\Lib\BillingGuard::enforceOpen($_POST['no_rawat'] ?? '', ['noorder' => $_POST['noorder'] ?? '']);
       if (!$this->canDeleteOwnedRow('permintaan_lab', ['noorder'=>$_POST['noorder']])) { http_response_code(403); exit(); }
       $this->db('permintaan_detail_permintaan_lab')
         ->where('noorder', $_POST['noorder'])
@@ -829,6 +836,7 @@ class Admin extends AdminModule
 
     public function postHapusPermintaanRadiologi()
     {
+      \Systems\Lib\BillingGuard::enforceOpen($_POST['no_rawat'] ?? '', ['noorder' => $_POST['noorder'] ?? '']);
       if (!$this->canDeleteOwnedRow('permintaan_radiologi', ['noorder'=>$_POST['noorder'], 'no_rawat'=>$_POST['no_rawat']])) { http_response_code(403); exit(); }
       $this->db('permintaan_pemeriksaan_radiologi')->where('noorder', $_POST['noorder'])->delete();
       $this->db('permintaan_radiologi')->where('noorder', $_POST['noorder'])->where('no_rawat', $_POST['no_rawat'])->delete();

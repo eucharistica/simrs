@@ -35,7 +35,7 @@
       <small class="help-block no-margin">Kode merah tidak dapat dipakai grouping. Kode berlabel hanya sekunder tidak dapat dijadikan diagnosis utama.</small>
     </div>
   </div>
-  {if: $only_im_diagnosis}<div class="alert alert-warning" style="padding:8px"><i class="fa fa-exclamation-triangle"></i> Semua diagnosis saat ini adalah kode IM. Tambahkan minimal satu diagnosis non-IM yang sesuai agar dapat diproses oleh INACBG.</div>{/if}
+  {if: $only_im_diagnosis}<div class="alert alert-warning" style="padding:8px"><i class="fa fa-exclamation-triangle"></i> Tidak ada diagnosis dengan format ICD-10 yang dapat dikirim ke INACBG.</div>{/if}
   <div class="table-responsive">
     <table class="table table-condensed table-striped">
       <thead><tr><th>Kode</th><th>Diagnosis</th><th>Aturan</th><th>Prioritas</th><th></th></tr></thead>
@@ -44,7 +44,7 @@
         <tr class="{if: !$value.valid_grouping}danger{elseif: !$value.primary_allowed && $value.prioritas == '1'}danger{/if}">
           <td><strong>{$value.kd_penyakit}</strong></td>
           <td>{$value.nm_penyakit}</td>
-          <td>{if: !$value.valid_grouping}<span class="label label-danger">Tidak valid grouping</span>{elseif: !$value.primary_allowed}<span class="label label-warning">Hanya sekunder</span>{else}<span class="label label-success">Utama/sekunder</span>{/if} {if: $value.im_only}<span class="label label-info">IM: hanya IDRG</span>{/if}</td>
+            <td>{if: !$value.valid_grouping}<span class="label label-danger">Tidak valid grouping</span>{elseif: !$value.primary_allowed}<span class="label label-warning">Hanya sekunder</span>{else}<span class="label label-success">Utama/sekunder</span>{/if} {if: $value.idrg_only}<span class="label label-info">IDRG saja</span>{elseif: $value.im_only}<span class="label label-info">IDRG {$value.kd_penyakit} / INACBG {$value.inacbg_auto_code}</span>{/if}</td>
           <td>{$value.prioritas} {if: $value.prioritas == '1'}(Utama){else}(Sekunder){/if}</td>
           <td style="white-space:nowrap">
             {if: $value.valid_grouping && $value.primary_allowed && $value.prioritas != '1'}<button class="btn btn-xs btn-success vd-set-primary" data-code="{$value.kd_penyakit}" title="Jadikan diagnosis utama"><i class="fa fa-arrow-up"></i> Utama</button>{/if}
@@ -90,12 +90,12 @@
       $.post(mlite.url+'/'+mlite.admin+'/vedika/caridiagnosaklaim?t='+mlite.token,{query:q},function(res){
         var box=$('#vdDiagnosisResults').empty();
         $.each(res.items||[],function(_,x){
-          var valid=x.valid_for_coding===true||String(x.valid_for_coding)==='1'||String(x.validcode).trim()==='1', secondary=String(x.accpdx).toUpperCase()==='N';
+          var valid=x.valid_for_coding===true||String(x.valid_for_coding)==='1', secondary=String(x.accpdx).toUpperCase()==='N', idrgOnly=x.idrg_only===true||String(x.idrg_only)==='1';
           var allowed=valid && !(substitutePriority===1 && secondary);
           var label=!valid?'Tidak valid grouping':(!allowed?'Tidak dapat mengganti diagnosis utama':(secondary?'Hanya sekunder':'Utama/sekunder'));
           $('<button type="button">').addClass('list-group-item '+(!allowed?'list-group-item-danger disabled':''))
             .prop('disabled',!allowed)
-            .html('<strong>'+esc(x.kode)+'</strong> - '+esc(x.nama)+' <span class="label '+(!allowed?'label-danger':(secondary?'label-warning':'label-success'))+'">'+label+'</span>')
+            .html('<strong>'+esc(x.kode)+'</strong> - '+esc(x.nama)+' <span class="label '+(!allowed?'label-danger':(secondary?'label-warning':'label-success'))+'">'+label+'</span>'+(idrgOnly?' <span class="label label-info">IDRG saja</span>':''))
             .data('item',x).appendTo(box);
         });
       },'json');

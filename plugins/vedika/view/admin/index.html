@@ -149,9 +149,9 @@
                           </div>
                         {/if}
                         {if: $value.grouping_error}
-                          <div class="alert alert-danger" style="margin:8px 0 4px; padding:7px; min-width:230px;">
+                          <div class="alert {if: $value.grouping_error.transient}alert-warning{else}alert-danger{/if}" style="margin:8px 0 4px; padding:7px; min-width:230px;">
                             <i class="fa fa-exclamation-triangle"></i>
-                            <strong>Perbaiki koding dan kirim ulang</strong><br>
+                            <strong>{if: $value.grouping_error.transient}Layanan E-Klaim sedang bermasalah{else}Perbaiki koding dan kirim ulang{/if}</strong><br>
                             {$value.grouping_error.message}
                           </div>
                         {/if}
@@ -160,8 +160,8 @@
                         {/if}
                         {if: $value.kd_poli != 'IGDK'}
                           <a href="{?=url([ADMIN,'vedika','asesmenpoli',$value.status_lanjut,convertNorawat($value.no_rawat)])?}" class="btn btn-xs btn-danger" data-toggle="modal" data-target="#statusModal">SOAP Poli</a>
-                          <button type="button" class="btn btn-xs btn-success js-tindakan-ralan" data-no-rawat="{?=convertNorawat($value.no_rawat)?}"><i class="fa fa-medkit"></i> Tindakan</button>
                         {/if}
+                        <button type="button" class="btn btn-xs btn-success js-tindakan-ralan" data-no-rawat="{?=convertNorawat($value.no_rawat)?}"><i class="fa fa-medkit"></i> Tindakan</button>
                         {if: $value.kd_poli == 'IGDK' || $value.kd_poli == 'U0034'}
                           <a href="{?=url([ADMIN,'vedika','laporanbedah',$value.status_lanjut,convertNorawat($value.no_rawat)])?}" class="btn btn-xs btn-warning js-laporan-bedah"  data-toggle="modal" data-target="#laporanBedahModal">Laporan Bedah</a>
                         {/if}
@@ -292,6 +292,7 @@
                       </td>
                       <td>
                         <table>
+                          <tr><td><a href="{?=url([ADMIN,'vedika','radiologyhistory',convertNorawat($value.no_rawat)])?}" class="btn btn-primary btn-xs js-radiology-history"><i class="fa fa-picture-o"></i> Ambil Riwayat Radiologi</a><br><br></td></tr>
                           {if: $value.radiology_expertise_missing}
                           <tr><td><span class="label label-danger"><i class="fa fa-exclamation-triangle"></i> Hasil Ekspertise Belum ada</span><br><br></td></tr>
                           {/if}

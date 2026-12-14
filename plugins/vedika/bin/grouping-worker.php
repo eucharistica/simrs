@@ -65,32 +65,45 @@ register_shutdown_function(function () use (
         $pdoLog = $vedika->getVedikaLogPdo();
         $processingMessage = 'Diproses oleh ' . substr($workerId, 0, 120);
         $isFatal = $lastError && in_array($lastError['type'], $fatalTypes, true);
-        $fatalMessage = $isFatal
-            ? substr('Worker berhenti: ' . $lastError['message'], 0, 65000)
-            : 'Worker dihentikan saat job aktif; job dijadwalkan ulang';
-        $recover = $pdoLog->prepare(
-            "UPDATE mlite_vedika_grouping_queue_log
-             SET status = CASE WHEN attempts >= 3 THEN 'failed' ELSE 'queued' END,
-                 last_step = 'worker', message = ?,
-                 started_at = CASE WHEN attempts >= 3 THEN started_at ELSE NULL END,
-                 finished_at = CASE WHEN attempts >= 3 THEN NOW() ELSE NULL END,
-                 heartbeat_at = NOW()
-             WHERE status = 'processing' AND message LIKE CONCAT(?, '%')"
-        );
-        $recover->execute([$fatalMessage, $processingMessage]);
-
-        $failedJobs = $pdoLog->prepare(
-            "SELECT no_rawat, nosep, target_status
-             FROM mlite_vedika_grouping_queue_log
-             WHERE status = 'failed' AND message = ?"
-        );
-        $failedJobs->execute([$fatalMessage]);
-        foreach ($failedJobs->fetchAll(PDO::FETCH_ASSOC) as $failedJob) {
-            $vedika->rollbackFailedGroupingStatus(
-                $failedJob['no_rawat'],
-                $failedJob['nosep'],
-                $failedJob['target_status']
+        if (!$isFatal) {
+            // Restart/TERM Supervisor bukan kegagalan klaim. Claim attempt yang
+            // belum selesai dikembalikan agar job tetap memenuhi attempts < 3.
+            $recover = $pdoLog->prepare(
+                "UPDATE mlite_vedika_grouping_queue_log
+                 SET status = 'queued', attempts = GREATEST(attempts - 1, 0),
+                     last_step = 'worker',
+                     message = 'Worker dihentikan saat job aktif; job dijadwalkan ulang',
+                     started_at = NULL, finished_at = NULL,
+                     heartbeat_at = DATE_ADD(NOW(), INTERVAL 3 SECOND)
+                 WHERE status = 'processing' AND message LIKE CONCAT(?, '%')"
             );
+            $recover->execute([$processingMessage]);
+        } else {
+            $fatalMessage = substr('Worker berhenti: ' . $lastError['message'], 0, 65000);
+            $recover = $pdoLog->prepare(
+                "UPDATE mlite_vedika_grouping_queue_log
+                 SET status = CASE WHEN attempts >= 3 THEN 'failed' ELSE 'queued' END,
+                     last_step = 'worker', message = ?,
+                     started_at = CASE WHEN attempts >= 3 THEN started_at ELSE NULL END,
+                     finished_at = CASE WHEN attempts >= 3 THEN NOW() ELSE NULL END,
+                     heartbeat_at = NOW()
+                 WHERE status = 'processing' AND message LIKE CONCAT(?, '%')"
+            );
+            $recover->execute([$fatalMessage, $processingMessage]);
+
+            $failedJobs = $pdoLog->prepare(
+                "SELECT no_rawat, nosep, target_status
+                 FROM mlite_vedika_grouping_queue_log
+                 WHERE status = 'failed' AND message = ?"
+            );
+            $failedJobs->execute([$fatalMessage]);
+            foreach ($failedJobs->fetchAll(PDO::FETCH_ASSOC) as $failedJob) {
+                $vedika->rollbackFailedGroupingStatus(
+                    $failedJob['no_rawat'],
+                    $failedJob['nosep'],
+                    $failedJob['target_status']
+                );
+            }
         }
     } catch (Throwable $shutdownError) {
         fwrite(STDERR, 'Gagal memulihkan job grouping: '

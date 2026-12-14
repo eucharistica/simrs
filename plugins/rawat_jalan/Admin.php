@@ -51,6 +51,8 @@ class Admin extends AdminModule
         $tgl_kunjungan_akhir = date('Y-m-d');
         $status_periksa = '';
         $status_bayar = '';
+        $kd_poli = '';
+        $kd_dokter = '';
 
         $waapitoken =  $this->settings->get('wagateway.token');
         $waapiphonenumber =  $this->settings->get('wagateway.phonenumber');
@@ -68,11 +70,17 @@ class Admin extends AdminModule
         if(isset($_POST['status_bayar'])) {
           $status_bayar = $_POST['status_bayar'];
         }
+        if(isset($_POST['kd_poli'])) {
+          $kd_poli = $_POST['kd_poli'];
+        }
+        if(isset($_POST['kd_dokter'])) {
+          $kd_dokter = $_POST['kd_dokter'];
+        }
         $cek_vclaim = $this->db('mlite_modules')->where('dir', 'vclaim')->oneArray();
         $cek_pcare = $this->db('mlite_modules')->where('dir', 'pcare')->oneArray();
         $master_berkas_digital = $this->db('master_berkas_digital')->toArray();
         $responsivevoice =  $this->settings->get('settings.responsivevoice');
-        $this->_Display($tgl_kunjungan, $tgl_kunjungan_akhir, $status_periksa, $status_bayar);
+        $this->_Display($tgl_kunjungan, $tgl_kunjungan_akhir, $status_periksa, $status_bayar, $kd_poli, $kd_dokter);
         return $this->draw('manage.html',
           [
             'rawat_jalan' => $this->assign,
@@ -94,6 +102,8 @@ class Admin extends AdminModule
         $tgl_kunjungan_akhir = date('Y-m-d');
         $status_periksa = '';
         $status_bayar = '';
+        $kd_poli = '';
+        $kd_dokter = '';
 
         $waapitoken =  $this->settings->get('wagateway.token');
         $waapiphonenumber =  $this->settings->get('wagateway.phonenumber');
@@ -111,15 +121,21 @@ class Admin extends AdminModule
         if(isset($_POST['status_bayar'])) {
           $status_bayar = $_POST['status_bayar'];
         }
+        if(isset($_POST['kd_poli'])) {
+          $kd_poli = $_POST['kd_poli'];
+        }
+        if(isset($_POST['kd_dokter'])) {
+          $kd_dokter = $_POST['kd_dokter'];
+        }
         $cek_vclaim = $this->db('mlite_modules')->where('dir', 'vclaim')->oneArray();
         $cek_pcare = $this->db('mlite_modules')->where('dir', 'pcare')->oneArray();
         $responsivevoice =  $this->settings->get('settings.responsivevoice');
-        $this->_Display($tgl_kunjungan, $tgl_kunjungan_akhir, $status_periksa, $status_bayar);
+        $this->_Display($tgl_kunjungan, $tgl_kunjungan_akhir, $status_periksa, $status_bayar, $kd_poli, $kd_dokter);
         echo $this->draw('display.html', ['rawat_jalan' => $this->assign, 'cek_vclaim' => $cek_vclaim, 'cek_pcare' => $cek_pcare, 'responsivevoice' => $responsivevoice, 'admin_mode' => $this->settings->get('settings.admin_mode'), 'waapitoken' => $waapitoken, 'waapiphonenumber' => $waapiphonenumber, 'nama_instansi' => $nama_instansi]);
         exit();
     }
 
-    public function _Display($tgl_kunjungan, $tgl_kunjungan_akhir, $status_periksa='', $status_bayar='')
+    public function _Display($tgl_kunjungan, $tgl_kunjungan_akhir, $status_periksa='', $status_bayar='', $kd_poli='', $kd_dokter='')
     {
 
         if($this->settings->get('settings.responsivevoice') == 'true') {
@@ -134,6 +150,14 @@ class Admin extends AdminModule
         $this->assign['no_reg']     = '';
         $this->assign['tgl_registrasi']= date('Y-m-d');
         $this->assign['jam_reg']= date('H:i:s');
+        $this->assign['filter'] = [
+          'tanggal_awal' => $tgl_kunjungan,
+          'tanggal_akhir' => $tgl_kunjungan_akhir,
+          'status_periksa' => $status_periksa,
+          'status_bayar' => $status_bayar,
+          'kd_poli' => $kd_poli,
+          'kd_dokter' => $kd_dokter
+        ];
 
         $poliklinik = str_replace(",","','", $this->core->getUserInfo('cap', null, true));
         $igd = $this->settings('settings', 'igd');
@@ -145,10 +169,11 @@ class Admin extends AdminModule
           FROM reg_periksa, pasien, dokter, poliklinik, penjab
           WHERE reg_periksa.no_rkm_medis = pasien.no_rkm_medis
           AND reg_periksa.kd_poli != '$igd'
-          AND reg_periksa.tgl_registrasi BETWEEN '$tgl_kunjungan' AND '$tgl_kunjungan_akhir'
+          AND reg_periksa.tgl_registrasi BETWEEN ? AND ?
           AND reg_periksa.kd_dokter = dokter.kd_dokter
           AND reg_periksa.kd_poli = poliklinik.kd_poli
           AND reg_periksa.kd_pj = penjab.kd_pj";
+        $params = [$tgl_kunjungan, $tgl_kunjungan_akhir];
 
         if ($this->core->getUserInfo('role') != 'admin') {
           $sql .= " AND reg_periksa.kd_poli IN ('$poliklinik')";
@@ -159,12 +184,23 @@ class Admin extends AdminModule
         if($status_periksa == 'selesai') {
           $sql .= " AND reg_periksa.stts = 'Sudah'";
         }
-        if($status_periksa == 'lunas') {
+        if($status_bayar === 'Sudah Bayar' || $status_bayar === 'Belum Bayar') {
+          $sql .= " AND reg_periksa.status_bayar = ?";
+          $params[] = $status_bayar;
+        } elseif($status_periksa == 'lunas') {
           $sql .= " AND reg_periksa.status_bayar = 'Sudah Bayar'";
+        }
+        if($kd_poli !== '') {
+          $sql .= " AND reg_periksa.kd_poli = ?";
+          $params[] = $kd_poli;
+        }
+        if($kd_dokter !== '') {
+          $sql .= " AND reg_periksa.kd_dokter = ?";
+          $params[] = $kd_dokter;
         }
 
         $stmt = $this->db()->pdo()->prepare($sql);
-        $stmt->execute();
+        $stmt->execute($params);
         $rows = $stmt->fetchAll();
 
         $this->assign['list'] = [];
@@ -322,6 +358,9 @@ class Admin extends AdminModule
 
     public function postSave()
     {
+      if (!empty($_POST['no_rawat']) && $this->db('reg_periksa')->where('no_rawat', $_POST['no_rawat'])->oneArray()) {
+        \Systems\Lib\BillingGuard::enforceOpen($_POST['no_rawat']);
+      }
       if ($_POST['tgl_registrasi'] > date('Y-m-d')) {
         $this->db('booking_registrasi')->save([
           'tanggal_booking' => date('Y-m-d'),
@@ -902,12 +941,14 @@ class Admin extends AdminModule
 
     public function postHapus()
     {
+      \Systems\Lib\BillingGuard::enforceOpen($_POST['no_rawat'] ?? '');
       $this->db('reg_periksa')->where('no_rawat', $_POST['no_rawat'])->delete();
       exit();
     }
 
     public function postSaveDetail()
     {
+      \Systems\Lib\BillingGuard::enforceOpen($_POST['no_rawat'] ?? '');
       if($_POST['kat'] == 'tindakan') {
         $jns_perawatan = $this->db('jns_perawatan')->where('kd_jenis_prw', $_POST['kd_jenis_prw'])->oneArray();
         if($_POST['provider'] == 'rawat_jl_dr') {
@@ -966,6 +1007,7 @@ class Admin extends AdminModule
 
     public function postHapusDetail()
     {
+      \Systems\Lib\BillingGuard::enforceOpen($_POST['no_rawat'] ?? '');
       if($_POST['provider'] == 'rawat_jl_dr') {
         $this->db('rawat_jl_dr')
         ->where('no_rawat', $_POST['no_rawat'])
@@ -1166,6 +1208,7 @@ class Admin extends AdminModule
 
     public function postSavePermintaan()
     {
+      \Systems\Lib\BillingGuard::enforceOpen($_POST['no_rawat'] ?? '');
       $kat = (string) ($_POST['kat'] ?? '');
       $noRawat = (string) ($_POST['no_rawat'] ?? '');
       $tanggal = !empty($_POST['tgl_perawatan']) ? $_POST['tgl_perawatan'] : date('Y-m-d');

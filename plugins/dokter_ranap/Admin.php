@@ -71,30 +71,22 @@ class Admin extends AdminModule
         $this->assign['dokter']         = $this->db('dokter')->where('status', '1')->toArray();
         $this->assign['penjab']       = $this->db('penjab')->where('status', '1')->toArray();
         $this->assign['no_rawat'] = '';
-        $username = $this->core->getUserInfo('username', null, true);
-
-        $bangsal = str_replace(",","','", $this->core->getUserInfo('cap', null, true));
-
         $sql = "SELECT
             kamar_inap.*,
             reg_periksa.*,
             pasien.*,
             kamar.*,
             bangsal.*,
-            penjab.*,
-            dpjp_ranap.*
+            penjab.*
           FROM
             kamar_inap,
             reg_periksa,
             pasien,
             kamar,
             bangsal,
-            penjab,
-            dpjp_ranap
+            penjab
           WHERE
             kamar_inap.no_rawat=reg_periksa.no_rawat
-          AND
-            kamar_inap.no_rawat=dpjp_ranap.no_rawat
           AND
             reg_periksa.no_rkm_medis=pasien.no_rkm_medis
           AND
@@ -104,9 +96,6 @@ class Admin extends AdminModule
           AND
             reg_periksa.kd_pj=penjab.kd_pj";
 
-        if ($this->core->getUserInfo('role') != 'admin') {
-          $sql .= " AND dpjp_ranap.kd_dokter = '$username'";
-        }
         if($status_pulang == '') {
           $sql .= " AND kamar_inap.stts_pulang = '-'";
         }
@@ -149,6 +138,7 @@ class Admin extends AdminModule
 
     public function postSaveDetail()
     {
+      \Systems\Lib\BillingGuard::enforceOpen($_POST['no_rawat'] ?? '');
       if($_POST['kat'] == 'tindakan') {
         $jns_perawatan = $this->db('jns_perawatan_inap')->where('kd_jenis_prw', $_POST['kd_jenis_prw'])->oneArray();
         $this->db('rawat_inap_dr')->save([
@@ -414,6 +404,7 @@ class Admin extends AdminModule
 
     public function postHapusDetail()
     {
+      \Systems\Lib\BillingGuard::enforceOpen($_POST['no_rawat'] ?? '');
       if($_POST['provider'] == 'rawat_inap_dr') {
         $this->db('rawat_inap_dr')
         ->where('no_rawat', $_POST['no_rawat'])
@@ -443,6 +434,7 @@ class Admin extends AdminModule
 
     public function postHapusResep()
     {
+      \Systems\Lib\BillingGuard::enforceOpen($_POST['no_rawat'] ?? '', ['no_resep' => $_POST['no_resep'] ?? '']);
       if(isset($_POST['kd_jenis_prw'])) {
         $this->db('resep_dokter')
         ->where('no_resep', $_POST['no_resep'])
@@ -474,6 +466,7 @@ class Admin extends AdminModule
 
     public function postSaveCopyResep()
     {
+      \Systems\Lib\BillingGuard::enforceOpen($_POST['no_rawat'] ?? '');
       $_POST['kode_brng'] = json_decode($_POST['kode_brng'], true);
       $_POST['jml'] = json_decode($_POST['jml'], true);
       $_POST['aturan_pakai'] = json_decode($_POST['aturan_pakai'], true);

@@ -70,6 +70,49 @@ class Admin extends AdminModule
     return $this->_getVedikaLogPdo();
   }
 
+  /**
+   * Membuka koneksi singkat ke database utama untuk operasi lintas-worker.
+   *
+   * Worker Supervisor hidup lama. Koneksi ORM utamanya dapat mempertahankan
+   * snapshot transaksi lama dan belum melihat status mlite_vedika yang baru
+   * saja disimpan oleh request web. Koneksi fresh mencegah false negative pada
+   * pengecekan status dan memastikan rollback membaca data committed terbaru.
+   */
+  private function _newVedikaMainPdo()
+  {
+    return new \PDO(
+      'mysql:host=' . DBHOST . ';port=' . DBPORT . ';dbname=' . DBNAME . ';charset=utf8mb4',
+      DBUSER,
+      DBPASS,
+      [
+        \PDO::ATTR_ERRMODE => \PDO::ERRMODE_EXCEPTION,
+        \PDO::ATTR_DEFAULT_FETCH_MODE => \PDO::FETCH_ASSOC,
+        \PDO::ATTR_EMULATE_PREPARES => true
+      ]
+    );
+  }
+
+  /**
+   * Menyegarkan koneksi ORM utama sebelum worker mengambil satu job.
+   *
+   * QueryWrapper menyimpan PDO secara static. Pada proses Supervisor yang hidup
+   * lama, koneksi tersebut dapat mempertahankan transaksi/snapshot lama sehingga
+   * diagnosis yang sudah disimpan oleh request web terbaca kosong. Reconnect per
+   * job membuat seluruh query klinis berikutnya memakai state committed terbaru.
+   */
+  private function _refreshVedikaMainConnection()
+  {
+    \Systems\Lib\QueryWrapper::close();
+    \Systems\Lib\QueryWrapper::connect(
+      'mysql:host=' . DBHOST . ';port=' . DBPORT . ';dbname=' . DBNAME,
+      DBUSER,
+      DBPASS,
+      [
+        'error_mode' => \PDO::ERRMODE_EXCEPTION
+      ]
+    );
+  }
+
   private function _saveVedikaFeedback(array $data)
   {
     $fields = ['nosep', 'tanggal', 'catatan', 'username'];
@@ -513,14 +556,15 @@ class Admin extends AdminModule
         $row['deskripsi_panjang'] = $this->_getProsedur('deskripsi_panjang', $row['no_rawat'], $row['status_lanjut']);
         $row['berkas_digital'] = $berkas_digital;
         $row['tte_documents'] = $this->_getTteDocumentIndicators($row['no_rawat'], $row['status_lanjut']);
-        $row['required_document_alerts'] = $this->_getRequiredDocumentAlerts($row['no_rawat'], $row['no_rkm_medis'], $diagnosa_pasienx, $prosedur_pasienx, $berkas_digital);
+        $blockingDocumentAlerts = [];
+        $row['required_document_alerts'] = $this->_getRequiredDocumentAlerts($row['no_rawat'], $row['no_rkm_medis'], $diagnosa_pasienx, $prosedur_pasienx, $berkas_digital, $blockingDocumentAlerts);
         $currentDiagnosisRows = isset($diagnosa_pasienx) ? $diagnosa_pasienx : (isset($diagnosa_pasien) ? $diagnosa_pasien : []);
         $currentProcedureRows = isset($prosedur_pasienx) ? $prosedur_pasienx : (isset($prosedur_pasien) ? $prosedur_pasien : []);
         $currentCodingValidation = $this->_validateCodingRows($currentDiagnosisRows, $currentProcedureRows);
         $row['coding_blocked'] = !$currentCodingValidation['ok'];
         $row['diagnosis_validation_message'] = htmlspecialchars($currentCodingValidation['diagnosis_message'], ENT_QUOTES, 'UTF-8');
         $row['procedure_validation_message'] = htmlspecialchars($currentCodingValidation['procedure_message'], ENT_QUOTES, 'UTF-8');
-        $row['coding_blocked'] = !empty($row['coding_blocked']) || !empty($row['required_document_alerts']);
+        $row['coding_blocked'] = !empty($row['coding_blocked']) || !empty($blockingDocumentAlerts);
         $row['radiology_expertise_missing'] = $this->_hasMissingRadiologyExpertise($row['no_rawat']);
         $row['formSepURL'] = url([ADMIN, 'vedika', 'formsepvclaim', '?no_rawat=' . $row['no_rawat']]);
         $row['pdfURL'] = url([ADMIN, 'vedika', 'pdf', $this->convertNorawat($row['no_rawat'])]);
@@ -810,14 +854,15 @@ class Admin extends AdminModule
         $row['kode'] = $this->_getProsedur('kode', $row['no_rawat'], $row['status_lanjut']);
         $row['deskripsi_panjang'] = $this->_getProsedur('deskripsi_panjang', $row['no_rawat'], $row['status_lanjut']);
         $row['berkas_digital'] = $berkas_digital;
-        $row['required_document_alerts'] = $this->_getRequiredDocumentAlerts($row['no_rawat'], $row['no_rkm_medis'], $diagnosa_pasienx, $prosedur_pasienx, $berkas_digital);
+        $blockingDocumentAlerts = [];
+        $row['required_document_alerts'] = $this->_getRequiredDocumentAlerts($row['no_rawat'], $row['no_rkm_medis'], $diagnosa_pasienx, $prosedur_pasienx, $berkas_digital, $blockingDocumentAlerts);
         $currentDiagnosisRows = isset($diagnosa_pasienx) ? $diagnosa_pasienx : (isset($diagnosa_pasien) ? $diagnosa_pasien : []);
         $currentProcedureRows = isset($prosedur_pasienx) ? $prosedur_pasienx : (isset($prosedur_pasien) ? $prosedur_pasien : []);
         $currentCodingValidation = $this->_validateCodingRows($currentDiagnosisRows, $currentProcedureRows);
         $row['coding_blocked'] = !$currentCodingValidation['ok'];
         $row['diagnosis_validation_message'] = htmlspecialchars($currentCodingValidation['diagnosis_message'], ENT_QUOTES, 'UTF-8');
         $row['procedure_validation_message'] = htmlspecialchars($currentCodingValidation['procedure_message'], ENT_QUOTES, 'UTF-8');
-        $row['coding_blocked'] = !empty($row['coding_blocked']) || !empty($row['required_document_alerts']);
+        $row['coding_blocked'] = !empty($row['coding_blocked']) || !empty($blockingDocumentAlerts);
         $row['radiology_expertise_missing'] = $this->_hasMissingRadiologyExpertise($row['no_rawat']);
         $row['formSepURL'] = url([ADMIN, 'vedika', 'formsepvclaim', '?no_rawat=' . $row['no_rawat']]);
         $row['pdfURL'] = url([ADMIN, 'vedika', 'pdf', $this->convertNorawat($row['no_rawat'])]);
@@ -1070,14 +1115,15 @@ class Admin extends AdminModule
         $row['deskripsi_panjang'] = $this->_getProsedur('deskripsi_panjang', $row['no_rawat'], $row['status_lanjut']);
         $row['berkas_digital'] = $berkas_digital;
         $row['tte_documents'] = $this->_getTteDocumentIndicators($row['no_rawat'], $row['status_lanjut']);
-        $row['required_document_alerts'] = $this->_getRequiredDocumentAlerts($row['no_rawat'], $row['no_rkm_medis'], $diagnosa_pasienx, $prosedur_pasienx, $berkas_digital);
+        $blockingDocumentAlerts = [];
+        $row['required_document_alerts'] = $this->_getRequiredDocumentAlerts($row['no_rawat'], $row['no_rkm_medis'], $diagnosa_pasienx, $prosedur_pasienx, $berkas_digital, $blockingDocumentAlerts);
         $currentDiagnosisRows = isset($diagnosa_pasienx) ? $diagnosa_pasienx : (isset($diagnosa_pasien) ? $diagnosa_pasien : []);
         $currentProcedureRows = isset($prosedur_pasienx) ? $prosedur_pasienx : (isset($prosedur_pasien) ? $prosedur_pasien : []);
         $currentCodingValidation = $this->_validateCodingRows($currentDiagnosisRows, $currentProcedureRows);
         $row['coding_blocked'] = !$currentCodingValidation['ok'];
         $row['diagnosis_validation_message'] = htmlspecialchars($currentCodingValidation['diagnosis_message'], ENT_QUOTES, 'UTF-8');
         $row['procedure_validation_message'] = htmlspecialchars($currentCodingValidation['procedure_message'], ENT_QUOTES, 'UTF-8');
-        $row['coding_blocked'] = !empty($row['coding_blocked']) || !empty($row['required_document_alerts']);
+        $row['coding_blocked'] = !empty($row['coding_blocked']) || !empty($blockingDocumentAlerts);
         $row['radiology_expertise_missing'] = $this->_hasMissingRadiologyExpertise($row['no_rawat']);
         $row['resume'] = $this->_getResumeRanap('cara_keluar', $row['no_rawat']);
         $row['formSepURL'] = url([ADMIN, 'vedika', 'formsepvclaim', '?no_rawat=' . $row['no_rawat']]);
@@ -1273,14 +1319,15 @@ class Admin extends AdminModule
         $row['kode'] = $this->_getProsedur('kode', $row['no_rawat'], $row['status_lanjut']);
         $row['deskripsi_panjang'] = $this->_getProsedur('deskripsi_panjang', $row['no_rawat'], $row['status_lanjut']);
         $row['berkas_digital'] = $berkas_digital;
-        $row['required_document_alerts'] = $this->_getRequiredDocumentAlerts($row['no_rawat'], $row['no_rkm_medis'], $diagnosa_pasienx, $prosedur_pasienx, $berkas_digital);
+        $blockingDocumentAlerts = [];
+        $row['required_document_alerts'] = $this->_getRequiredDocumentAlerts($row['no_rawat'], $row['no_rkm_medis'], $diagnosa_pasienx, $prosedur_pasienx, $berkas_digital, $blockingDocumentAlerts);
         $currentDiagnosisRows = isset($diagnosa_pasienx) ? $diagnosa_pasienx : (isset($diagnosa_pasien) ? $diagnosa_pasien : []);
         $currentProcedureRows = isset($prosedur_pasienx) ? $prosedur_pasienx : (isset($prosedur_pasien) ? $prosedur_pasien : []);
         $currentCodingValidation = $this->_validateCodingRows($currentDiagnosisRows, $currentProcedureRows);
         $row['coding_blocked'] = !$currentCodingValidation['ok'];
         $row['diagnosis_validation_message'] = htmlspecialchars($currentCodingValidation['diagnosis_message'], ENT_QUOTES, 'UTF-8');
         $row['procedure_validation_message'] = htmlspecialchars($currentCodingValidation['procedure_message'], ENT_QUOTES, 'UTF-8');
-        $row['coding_blocked'] = !empty($row['coding_blocked']) || !empty($row['required_document_alerts']);
+        $row['coding_blocked'] = !empty($row['coding_blocked']) || !empty($blockingDocumentAlerts);
         // Notifikasi fisik berkas remote hanya bersifat peringatan.
         // Jangan ikut mengunci status/koding karena berkas mungkin baru saja
         // diunggah ulang dan akan tervalidasi saat halaman direfresh.
@@ -1651,8 +1698,9 @@ class Admin extends AdminModule
         $row['deskripsi_panjang'] = $this->_getProsedur('deskripsi_panjang', $row['no_rawat'], $row['status_lanjut']);
         $row['berkas_digital'] = $berkas_digital;
         $row['tte_documents'] = $this->_getTteDocumentIndicators($row['no_rawat'], $row['status_lanjut']);
-        $row['required_document_alerts'] = $this->_getRequiredDocumentAlerts($row['no_rawat'], $row['no_rkm_medis'], $diagnosa_pasienx, $prosedur_pasienx, $berkas_digital);
-        $row['coding_blocked'] = !empty($row['coding_blocked']) || !empty($row['required_document_alerts']);
+        $blockingDocumentAlerts = [];
+        $row['required_document_alerts'] = $this->_getRequiredDocumentAlerts($row['no_rawat'], $row['no_rkm_medis'], $diagnosa_pasienx, $prosedur_pasienx, $berkas_digital, $blockingDocumentAlerts);
+        $row['coding_blocked'] = !empty($row['coding_blocked']) || !empty($blockingDocumentAlerts);
         $row['radiology_expertise_missing'] = $this->_hasMissingRadiologyExpertise($row['no_rawat']);
         $row['formSepURL'] = url([ADMIN, 'vedika', 'formsepvclaim', '?no_rawat=' . $row['no_rawat']]);
         $row['pdfURL'] = url([ADMIN, 'vedika', 'pdfklaim', $this->convertNorawat($row['no_rawat'])]);
@@ -1947,8 +1995,9 @@ class Admin extends AdminModule
         $row['deskripsi_panjang'] = $this->_getProsedur('deskripsi_panjang', $row['no_rawat'], $row['status_lanjut']);
         $row['berkas_digital'] = $berkas_digital;        
         $row['tte_documents'] = $this->_getTteDocumentIndicators($row['no_rawat'], $row['status_lanjut']);
-        $row['required_document_alerts'] = $this->_getRequiredDocumentAlerts($row['no_rawat'], $row['no_rkm_medis'], $diagnosa_pasien, $prosedur_pasien, $berkas_digital);
-        $row['coding_blocked'] = !empty($row['coding_blocked']) || !empty($row['required_document_alerts']);
+        $blockingDocumentAlerts = [];
+        $row['required_document_alerts'] = $this->_getRequiredDocumentAlerts($row['no_rawat'], $row['no_rkm_medis'], $diagnosa_pasien, $prosedur_pasien, $berkas_digital, $blockingDocumentAlerts);
+        $row['coding_blocked'] = !empty($row['coding_blocked']) || !empty($blockingDocumentAlerts);
         $row['radiology_expertise_missing'] = $this->_hasMissingRadiologyExpertise($row['no_rawat']);
         $row['formSepURL'] = url([ADMIN, 'vedika', 'formsepvclaim', '?no_rawat=' . $row['no_rawat']]);
         $row['pdfURL'] = url([ADMIN, 'vedika', 'pdfklaim', $this->convertNorawat($row['no_rawat'])]);
@@ -2227,14 +2276,15 @@ class Admin extends AdminModule
         $row['deskripsi_panjang'] = $this->_getProsedur('deskripsi_panjang', $row['no_rawat'], $row['status_lanjut']);
         $row['berkas_digital'] = $berkas_digital;
         $row['tte_documents'] = $this->_getTteDocumentIndicators($row['no_rawat'], $row['status_lanjut']);
-        $row['required_document_alerts'] = $this->_getRequiredDocumentAlerts($row['no_rawat'], $row['no_rkm_medis'], $diagnosa_pasienx, $prosedur_pasienx, $berkas_digital);
+        $blockingDocumentAlerts = [];
+        $row['required_document_alerts'] = $this->_getRequiredDocumentAlerts($row['no_rawat'], $row['no_rkm_medis'], $diagnosa_pasienx, $prosedur_pasienx, $berkas_digital, $blockingDocumentAlerts);
         $currentDiagnosisRows = isset($diagnosa_pasienx) ? $diagnosa_pasienx : (isset($diagnosa_pasien) ? $diagnosa_pasien : []);
         $currentProcedureRows = isset($prosedur_pasienx) ? $prosedur_pasienx : (isset($prosedur_pasien) ? $prosedur_pasien : []);
         $currentCodingValidation = $this->_validateCodingRows($currentDiagnosisRows, $currentProcedureRows);
         $row['coding_blocked'] = !$currentCodingValidation['ok'];
         $row['diagnosis_validation_message'] = htmlspecialchars($currentCodingValidation['diagnosis_message'], ENT_QUOTES, 'UTF-8');
         $row['procedure_validation_message'] = htmlspecialchars($currentCodingValidation['procedure_message'], ENT_QUOTES, 'UTF-8');
-        $row['coding_blocked'] = !empty($row['coding_blocked']) || !empty($row['required_document_alerts']);
+        $row['coding_blocked'] = !empty($row['coding_blocked']) || !empty($blockingDocumentAlerts);
         // Notifikasi fisik berkas remote hanya bersifat peringatan.
         // Jangan ikut mengunci status/koding karena berkas mungkin baru saja
         // diunggah ulang dan akan tervalidasi saat halaman direfresh.
@@ -2519,14 +2569,15 @@ class Admin extends AdminModule
         $row['deskripsi_panjang'] = $this->_getProsedur('deskripsi_panjang', $row['no_rawat'], $row['status_lanjut']);
         $row['berkas_digital'] = $berkas_digital;
         $row['tte_documents'] = $this->_getTteDocumentIndicators($row['no_rawat'], $row['status_lanjut']);
-        $row['required_document_alerts'] = $this->_getRequiredDocumentAlerts($row['no_rawat'], $row['no_rkm_medis'], $diagnosa_pasienx, $prosedur_pasienx, $berkas_digital);
+        $blockingDocumentAlerts = [];
+        $row['required_document_alerts'] = $this->_getRequiredDocumentAlerts($row['no_rawat'], $row['no_rkm_medis'], $diagnosa_pasienx, $prosedur_pasienx, $berkas_digital, $blockingDocumentAlerts);
         $currentDiagnosisRows = isset($diagnosa_pasienx) ? $diagnosa_pasienx : (isset($diagnosa_pasien) ? $diagnosa_pasien : []);
         $currentProcedureRows = isset($prosedur_pasienx) ? $prosedur_pasienx : (isset($prosedur_pasien) ? $prosedur_pasien : []);
         $currentCodingValidation = $this->_validateCodingRows($currentDiagnosisRows, $currentProcedureRows);
         $row['coding_blocked'] = !$currentCodingValidation['ok'];
         $row['diagnosis_validation_message'] = htmlspecialchars($currentCodingValidation['diagnosis_message'], ENT_QUOTES, 'UTF-8');
         $row['procedure_validation_message'] = htmlspecialchars($currentCodingValidation['procedure_message'], ENT_QUOTES, 'UTF-8');
-        $row['coding_blocked'] = !empty($row['coding_blocked']) || !empty($row['required_document_alerts']);
+        $row['coding_blocked'] = !empty($row['coding_blocked']) || !empty($blockingDocumentAlerts);
         // Notifikasi fisik berkas remote hanya bersifat peringatan.
         // Jangan ikut mengunci status/koding karena berkas mungkin baru saja
         // diunggah ulang dan akan tervalidasi saat halaman direfresh.
@@ -3020,14 +3071,15 @@ class Admin extends AdminModule
         $row['deskripsi_panjang'] = $this->_getProsedur('deskripsi_panjang', $row['no_rawat'], $row['status_lanjut']);
         $row['berkas_digital'] = $berkas_digital;
         $row['tte_documents'] = $this->_getTteDocumentIndicators($row['no_rawat'], $row['status_lanjut']);
-        $row['required_document_alerts'] = $this->_getRequiredDocumentAlerts($row['no_rawat'], $row['no_rkm_medis'], $diagnosa_pasienx, $prosedur_pasienx, $berkas_digital);
+        $blockingDocumentAlerts = [];
+        $row['required_document_alerts'] = $this->_getRequiredDocumentAlerts($row['no_rawat'], $row['no_rkm_medis'], $diagnosa_pasienx, $prosedur_pasienx, $berkas_digital, $blockingDocumentAlerts);
         $currentDiagnosisRows = isset($diagnosa_pasienx) ? $diagnosa_pasienx : (isset($diagnosa_pasien) ? $diagnosa_pasien : []);
         $currentProcedureRows = isset($prosedur_pasienx) ? $prosedur_pasienx : (isset($prosedur_pasien) ? $prosedur_pasien : []);
         $currentCodingValidation = $this->_validateCodingRows($currentDiagnosisRows, $currentProcedureRows);
         $row['coding_blocked'] = !$currentCodingValidation['ok'];
         $row['diagnosis_validation_message'] = htmlspecialchars($currentCodingValidation['diagnosis_message'], ENT_QUOTES, 'UTF-8');
         $row['procedure_validation_message'] = htmlspecialchars($currentCodingValidation['procedure_message'], ENT_QUOTES, 'UTF-8');
-        $row['coding_blocked'] = !empty($row['coding_blocked']) || !empty($row['required_document_alerts']);
+        $row['coding_blocked'] = !empty($row['coding_blocked']) || !empty($blockingDocumentAlerts);
         $row['radiology_expertise_missing'] = $this->_hasMissingRadiologyExpertise($row['no_rawat']);
         $row['formSepURL'] = url([ADMIN, 'vedika', 'formsepvclaim', '?no_rawat=' . $row['no_rawat']]);
         $row['pdfURL'] = url([ADMIN, 'vedika', 'pdf', $this->convertNorawat($row['no_rawat'])]);
@@ -3398,8 +3450,144 @@ class Admin extends AdminModule
     }     
   }
 
+  /**
+   * Memastikan tindakan pemeriksaan dasar BPJS tersedia sebelum dokumen klaim dirender.
+   *
+   * Row reg_periksa dikunci selama pengecekan dan penyimpanan supaya beberapa worker
+   * PDF yang memproses kunjungan sama tidak menyisipkan tindakan ganda.
+   */
+  private function _ensureBpjsPdfConsultationProcedure($noRawat)
+  {
+    $noRawat = trim((string) $noRawat);
+    if ($noRawat === '') return;
+
+    $pdo = $this->db()->pdo();
+    $ownsTransaction = !$pdo->inTransaction();
+
+    try {
+      if ($ownsTransaction) $pdo->beginTransaction();
+
+      $registrationStatement = $pdo->prepare(
+        "SELECT no_rawat, tgl_registrasi, jam_reg, kd_dokter, kd_poli, kd_pj,
+                status_lanjut, status_bayar, stts
+         FROM reg_periksa
+         WHERE no_rawat = ?
+         FOR UPDATE"
+      );
+      $registrationStatement->execute([$noRawat]);
+      $registration = $registrationStatement->fetch(\PDO::FETCH_ASSOC);
+
+      if (!$registration ||
+          (string) $registration['kd_pj'] !== 'BPJ' ||
+          (string) $registration['status_lanjut'] !== 'Ralan' ||
+          (string) $registration['stts'] === 'Batal') {
+        if ($ownsTransaction) $pdo->commit();
+        return;
+      }
+
+      $specialistPolyclinics = [
+        'U0025', 'U0046', 'U0034', 'U0057', 'U0027', 'U0059',
+        'U0028', 'U0013', 'U0024', 'U0045', 'U0026', 'U0040'
+      ];
+      $polyclinicCode = (string) $registration['kd_poli'];
+      $isIgd = $polyclinicCode === 'IGDK';
+      if (!$isIgd && !in_array($polyclinicCode, $specialistPolyclinics, true)) {
+        if ($ownsTransaction) $pdo->commit();
+        return;
+      }
+
+      $procedureCode = $isIgd
+        ? 'CON-1118'
+        : ($polyclinicCode === 'U0057' ? 'CON-11119' : 'CON-1119');
+      $destinationTable = $isIgd ? 'rawat_jl_drpr' : 'rawat_jl_dr';
+      $acceptedProcedureCodes = (!$isIgd && $polyclinicCode !== 'U0057')
+        ? ['CON-1119', 'CON-11119']
+        : [$procedureCode];
+
+      $existsStatement = $pdo->prepare(
+        "SELECT 1 FROM {$destinationTable}
+          WHERE no_rawat = ? AND kd_jenis_prw IN (".
+          implode(',', array_fill(0, count($acceptedProcedureCodes), '?')).")
+          LIMIT 1"
+      );
+      $existsStatement->execute(array_merge([$noRawat], $acceptedProcedureCodes));
+      if ($existsStatement->fetchColumn()) {
+        if ($ownsTransaction) $pdo->commit();
+        return;
+      }
+
+      $procedureStatement = $pdo->prepare(
+        "SELECT material, bhp, tarif_tindakandr, tarif_tindakanpr, kso, menejemen,
+                total_byrdr, total_byrdrpr
+         FROM jns_perawatan
+         WHERE kd_jenis_prw = ? AND status = '1'
+         LIMIT 1"
+      );
+      $procedureStatement->execute([$procedureCode]);
+      $procedure = $procedureStatement->fetch(\PDO::FETCH_ASSOC);
+      if (!$procedure) {
+        if ($ownsTransaction) $pdo->commit();
+        return;
+      }
+
+      $paymentStatus = (string) $registration['status_bayar'] === 'Sudah Bayar' ? 'Sudah' : 'Belum';
+      if ($isIgd) {
+        $insertStatement = $pdo->prepare(
+          "INSERT INTO rawat_jl_drpr
+           (no_rawat, kd_jenis_prw, kd_dokter, nip, tgl_perawatan, jam_rawat,
+            material, bhp, tarif_tindakandr, tarif_tindakanpr, kso, menejemen,
+            biaya_rawat, stts_bayar)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+        );
+        $insertStatement->execute([
+          $noRawat,
+          $procedureCode,
+          $registration['kd_dokter'],
+          '7116-085',
+          $registration['tgl_registrasi'],
+          $registration['jam_reg'],
+          $procedure['material'],
+          $procedure['bhp'],
+          $procedure['tarif_tindakandr'],
+          $procedure['tarif_tindakanpr'],
+          $procedure['kso'],
+          $procedure['menejemen'],
+          $procedure['total_byrdrpr'],
+          $paymentStatus
+        ]);
+      } else {
+        $insertStatement = $pdo->prepare(
+          "INSERT INTO rawat_jl_dr
+           (no_rawat, kd_jenis_prw, kd_dokter, tgl_perawatan, jam_rawat,
+            material, bhp, tarif_tindakandr, kso, menejemen, biaya_rawat, stts_bayar)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+        );
+        $insertStatement->execute([
+          $noRawat,
+          $procedureCode,
+          $registration['kd_dokter'],
+          $registration['tgl_registrasi'],
+          $registration['jam_reg'],
+          $procedure['material'],
+          $procedure['bhp'],
+          $procedure['tarif_tindakandr'],
+          $procedure['kso'],
+          $procedure['menejemen'],
+          $procedure['total_byrdr'],
+          $paymentStatus
+        ]);
+      }
+
+      if ($ownsTransaction) $pdo->commit();
+    } catch (\Throwable $exception) {
+      if ($ownsTransaction && $pdo->inTransaction()) $pdo->rollBack();
+      throw $exception;
+    }
+  }
+
   public function getPDF($id)
   {
+    $this->_ensureBpjsPdfConsultationProcedure($this->revertNorawat($id));
     $this->_addHeaderFiles();
     $orthanc = $this->settings->get('orthanc.server');
     $pacs['data'] = $this->core->getRegPeriksaInfo('no_rkm_medis', revertNoRawat($id));
@@ -3483,6 +3671,11 @@ class Admin extends AdminModule
       ->asc('jam_rawat')
       ->toArray();
     $catatan_observasi_ranap = $this->db('catatan_observasi')
+      ->where('no_rawat', $no_rawat)
+      ->asc('tgl_perawatan')
+      ->asc('jam_rawat')
+      ->toArray();
+    $catatan_observasi_nyeri = $this->db('catatan_observasi_nyeri')
       ->where('no_rawat', $no_rawat)
       ->asc('tgl_perawatan')
       ->asc('jam_rawat')
@@ -4354,21 +4547,7 @@ class Admin extends AdminModule
     $this->tpl->set('pacs', $pacs);
     $this->tpl->set('orthanc', $orthanc);
     // $this->tpl->set(name: 'tgl_hasil', value: $tgl_hasil);
-    $hasilRadiologiPDF = $this->db('hasil_radiologi')->where('no_rawat', $this->revertNorawat($id))->toArray();
-    $hasExpertiseRadiologi = false;
-    foreach ($hasilRadiologiPDF as $hasilRadiologiRow) {
-      $expertiseText = isset($hasilRadiologiRow['hasil'])
-        ? html_entity_decode(strip_tags((string) $hasilRadiologiRow['hasil']), ENT_QUOTES, 'UTF-8')
-        : '';
-      $expertiseText = str_replace("\xC2\xA0", ' ', $expertiseText);
-      if (trim($expertiseText) !== '') {
-        $hasExpertiseRadiologi = true;
-        break;
-      }
-    }
-    $this->tpl->set('hasil_radiologi', $hasilRadiologiPDF);
-    $this->tpl->set('has_expertise_radiologi', $hasExpertiseRadiologi);
-    $this->tpl->set('gambar_radiologi', $this->db('gambar_radiologi')->where('no_rawat', $this->revertNorawat($id))->toArray());
+    $this->_setRadiologyPdfTemplateData($this->revertNorawat($id), $tindakan_radiologi);
     $this->tpl->set('vedika', htmlspecialchars_array($this->settings('vedika')));
     $this->tpl->set('pengaturan_billing', $this->settings->get('vedika.billing'));
     $this->tpl->set('pemeriksaan_rehab', $pemeriksaan_rehab);
@@ -4377,6 +4556,7 @@ class Admin extends AdminModule
     $this->tpl->set('pre_uji_fungsi_kfr', $pre_uji_fungsi_kfr);
     $this->tpl->set('catatan_observasi_igd', $catatan_observasi_igd);
     $this->tpl->set('catatan_observasi_ranap', $catatan_observasi_ranap);
+    $this->tpl->set('catatan_observasi_nyeri', $catatan_observasi_nyeri);
     $this->_setTtePdfTemplateData($no_rawat, (string) ($reg_periksa['status_lanjut'] ?? ''));
     echo $this->tpl->draw(MODULES . '/vedika/view/admin/pdf.html', true);
     exit();
@@ -4384,6 +4564,7 @@ class Admin extends AdminModule
   
   public function _renderPDFKlaimHTML($id)
   {
+    $this->_ensureBpjsPdfConsultationProcedure($this->revertNorawat($id));
     $this->_addHeaderFiles();
 
     $berkas_digital = $this->db('berkas_digital_perawatan')
@@ -5013,6 +5194,11 @@ class Admin extends AdminModule
       ->asc('tgl_perawatan')
       ->asc('jam_rawat')
       ->toArray();
+    $catatan_observasi_nyeri = $this->db('catatan_observasi_nyeri')
+      ->where('no_rawat', $this->revertNorawat($id))
+      ->asc('tgl_perawatan')
+      ->asc('jam_rawat')
+      ->toArray();
     
     foreach ($pemeriksaan_ranap as &$pr) {
       if (!isset($pr['pemeriksaan']) || $pr['pemeriksaan'] === '') continue;
@@ -5267,6 +5453,7 @@ class Admin extends AdminModule
     $this->tpl->set('pemeriksaan_ranap', $pemeriksaan_ranap);
     $this->tpl->set('catatan_observasi_igd', $catatan_observasi_igd);
     $this->tpl->set('catatan_observasi_ranap', $catatan_observasi_ranap);
+    $this->tpl->set('catatan_observasi_nyeri', $catatan_observasi_nyeri);
     $this->tpl->set('resume_ranap', $resume_ranap);
     $this->tpl->set('rawat_jl_dr', $rawat_jl_dr);
     $this->tpl->set('rawat_jl_pr', $rawat_jl_pr);
@@ -5296,8 +5483,7 @@ class Admin extends AdminModule
     $this->tpl->set('pacs', $pacs);
     $this->tpl->set('orthanc', $orthanc);
     // $this->tpl->set(name: 'tgl_hasil', value: $tgl_hasil);
-    $this->tpl->set('hasil_radiologi', $this->db('hasil_radiologi')->where('no_rawat', $this->revertNorawat($id))->toArray());
-    $this->tpl->set('gambar_radiologi', $this->db('gambar_radiologi')->where('no_rawat', $this->revertNorawat($id))->toArray());
+    $this->_setRadiologyPdfTemplateData($this->revertNorawat($id), $tindakan_radiologi);
     $this->tpl->set('vedika', htmlspecialchars_array($this->settings('vedika')));
     $this->tpl->set('pengaturan_billing', $this->settings->get('vedika.billing'));
     $this->tpl->set('pemeriksaan_rehab', $pemeriksaan_rehab);
@@ -5310,6 +5496,7 @@ class Admin extends AdminModule
   
   private function _renderPDFKlaimGenerateHTML($id)
   {
+    $this->_ensureBpjsPdfConsultationProcedure($this->revertNorawat($id));
     $this->_addHeaderFiles();
 
     // Nilai awal wajib tersedia untuk Ralan maupun Ranap agar render massal
@@ -5968,6 +6155,11 @@ class Admin extends AdminModule
       ->asc('tgl_perawatan')
       ->asc('jam_rawat')
       ->toArray();
+    $catatan_observasi_nyeri = $this->db('catatan_observasi_nyeri')
+      ->where('no_rawat', $this->revertNorawat($id))
+      ->asc('tgl_perawatan')
+      ->asc('jam_rawat')
+      ->toArray();
     
     foreach ($pemeriksaan_ranap as &$pr) {
       if (!isset($pr['pemeriksaan']) || $pr['pemeriksaan'] === '') continue;
@@ -6252,8 +6444,7 @@ class Admin extends AdminModule
     $this->tpl->set('pacs', $pacs);
     $this->tpl->set('orthanc', $orthanc);
     // $this->tpl->set(name: 'tgl_hasil', value: $tgl_hasil);
-    $this->tpl->set('hasil_radiologi', $this->db('hasil_radiologi')->where('no_rawat', $this->revertNorawat($id))->toArray());
-    $this->tpl->set('gambar_radiologi', $this->db('gambar_radiologi')->where('no_rawat', $this->revertNorawat($id))->toArray());
+    $this->_setRadiologyPdfTemplateData($this->revertNorawat($id), $tindakan_radiologi);
     $this->tpl->set('vedika', htmlspecialchars_array($this->settings('vedika')));
     $this->tpl->set('pengaturan_billing', $this->settings->get('vedika.billing'));
     $this->tpl->set('pemeriksaan_rehab', $pemeriksaan_rehab);
@@ -6263,6 +6454,7 @@ class Admin extends AdminModule
     
     $this->tpl->set('catatan_observasi_igd', $catatan_observasi_igd);
     $this->tpl->set('catatan_observasi_ranap', $catatan_observasi_ranap);
+    $this->tpl->set('catatan_observasi_nyeri', $catatan_observasi_nyeri);
     $no_sep_qr = $this->_bridgeVal($print_sep, 'no_sep', $this->_getSEPInfo('no_sep', $no_rawat));
     
     /*
@@ -10204,6 +10396,269 @@ class Admin extends AdminModule
     } catch (\Throwable $e) { if ($pdo->inTransaction()) $pdo->rollBack(); return $this->_labJsonResponse(['ok' => false, 'message' => 'Gagal menyimpan lampiran laboratorium: ' . $e->getMessage()]); }
   }
 
+  /**
+   * Menyiapkan relasi lampiran radiologi tanpa menyalin data klinis sumber.
+   */
+  private function _ensureRadiologyAttachmentTable()
+  {
+    $this->db()->pdo()->exec(
+      "CREATE TABLE IF NOT EXISTS `mlite_vedika_radiology_attachment` (
+        `id` bigint unsigned NOT NULL AUTO_INCREMENT,
+        `target_no_rawat` varchar(17) NOT NULL,
+        `source_no_rawat` varchar(17) NOT NULL,
+        `source_tgl_periksa` date NOT NULL,
+        `source_jam` time NOT NULL,
+        `created_by` varchar(50) NOT NULL DEFAULT '',
+        `created_at` datetime NOT NULL,
+        PRIMARY KEY (`id`),
+        UNIQUE KEY `uk_radiology_attachment` (`target_no_rawat`,`source_no_rawat`,`source_tgl_periksa`,`source_jam`),
+        KEY `idx_radiology_attachment_source` (`source_no_rawat`,`source_tgl_periksa`,`source_jam`)
+      ) ENGINE=InnoDB DEFAULT CHARSET=latin1"
+    );
+  }
+
+  private function _radiologyAttachmentTableExists()
+  {
+    $stmt = $this->db()->pdo()->prepare(
+      'SELECT 1 FROM information_schema.TABLES
+       WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? LIMIT 1'
+    );
+    $stmt->execute(['mlite_vedika_radiology_attachment']);
+    return (bool) $stmt->fetchColumn();
+  }
+
+  private function _encodeRadiologyHistoryKey(array $row)
+  {
+    $json = json_encode([
+      'no_rawat' => $row['no_rawat'],
+      'tgl_periksa' => $row['tgl_periksa'],
+      'jam' => $row['jam'],
+    ]);
+    return rtrim(strtr(base64_encode($json), '+/', '-_'), '=');
+  }
+
+  private function _decodeRadiologyHistoryKey($encoded)
+  {
+    $encoded = strtr((string) $encoded, '-_', '+/');
+    $padding = strlen($encoded) % 4;
+    if ($padding) $encoded .= str_repeat('=', 4 - $padding);
+    $data = json_decode((string) base64_decode($encoded, true), true);
+    foreach (['no_rawat', 'tgl_periksa', 'jam'] as $field) {
+      if (!is_array($data) || empty($data[$field])) return null;
+    }
+    return $data;
+  }
+
+  public function getRadiologyHistory($id)
+  {
+    $this->_ensureRadiologyAttachmentTable();
+    $targetNoRawat = $this->revertNorawat($id);
+    $target = $this->db('reg_periksa')->where('no_rawat', $targetNoRawat)->oneArray();
+    if (!$target || empty($target['no_rkm_medis'])) {
+      echo $this->draw('radiologyhistory.html', ['radiology' => ['error' => 'Registrasi tujuan tidak ditemukan.']]);
+      exit();
+    }
+
+    $pdo = $this->db()->pdo();
+    $stmt = $pdo->prepare(
+      "SELECT pr.no_rawat, pr.tgl_periksa, pr.jam,
+              rp.tgl_registrasi AS tgl_kunjungan, rp.status_lanjut,
+              GROUP_CONCAT(DISTINCT CONCAT(pr.kd_jenis_prw, ' - ',
+                COALESCE(jpr.nm_perawatan, pr.kd_jenis_prw))
+                ORDER BY pr.kd_jenis_prw SEPARATOR '\n') AS pemeriksaan,
+              hr.hasil, hr.tgl_hasil, hr.jam_hasil,
+              CASE WHEN a.id IS NULL THEN 0 ELSE 1 END AS selected
+         FROM periksa_radiologi pr
+         INNER JOIN reg_periksa rp ON rp.no_rawat = pr.no_rawat
+         LEFT JOIN jns_perawatan_radiologi jpr ON jpr.kd_jenis_prw = pr.kd_jenis_prw
+         LEFT JOIN hasil_radiologi hr ON hr.no_rawat = pr.no_rawat
+              AND hr.tgl_periksa = pr.tgl_periksa AND hr.jam = pr.jam
+         LEFT JOIN mlite_vedika_radiology_attachment a
+              ON a.target_no_rawat = ? AND a.source_no_rawat = pr.no_rawat
+             AND a.source_tgl_periksa = pr.tgl_periksa AND a.source_jam = pr.jam
+        WHERE rp.no_rkm_medis = ? AND pr.no_rawat <> ?
+        GROUP BY pr.no_rawat, pr.tgl_periksa, pr.jam, rp.tgl_registrasi,
+                 rp.status_lanjut, hr.hasil, hr.tgl_hasil, hr.jam_hasil, a.id
+        ORDER BY pr.tgl_periksa DESC, pr.jam DESC
+        LIMIT 300"
+    );
+    $stmt->execute([$targetNoRawat, $target['no_rkm_medis'], $targetNoRawat]);
+    $history = $stmt->fetchAll(\PDO::FETCH_ASSOC);
+    foreach ($history as &$item) {
+      $rawResult = str_replace(
+        ["\xC2\xA0", "\xA0"],
+        ' ',
+        (string) ($item['hasil'] ?? '')
+      );
+      $plainResult = html_entity_decode(strip_tags($rawResult), ENT_QUOTES, 'UTF-8');
+      $plainResult = trim(str_replace("\xC2\xA0", ' ', $plainResult));
+      $item['has_result'] = $plainResult !== '';
+      // Siapkan HTML aman sebelum masuk template. Expertise dapat mengandung
+      // tanda klinis seperti "CTR < 50%" yang dapat dibaca sebagai tag oleh
+      // parser template bila diproses langsung di dalam ekspresi view.
+      $item['hasil_html'] = nl2br(htmlspecialchars(
+        $rawResult,
+        ENT_QUOTES | ENT_SUBSTITUTE,
+        'UTF-8'
+      ));
+      $item['selection_key'] = $this->_encodeRadiologyHistoryKey($item);
+    }
+    unset($item);
+
+    echo $this->draw('radiologyhistory.html', ['radiology' => [
+      'error' => '',
+      'target_no_rawat' => $targetNoRawat,
+      'no_rkm_medis' => $target['no_rkm_medis'],
+      'history' => $history,
+      'save_url' => url([ADMIN, 'vedika', 'radiologyhistory', $id, '?t=' . $_SESSION['token']]),
+    ]]);
+    exit();
+  }
+
+  public function postRadiologyHistory($id)
+  {
+    $this->_ensureRadiologyAttachmentTable();
+    $targetNoRawat = $this->revertNorawat($id);
+    $selected = isset($_POST['radiology_items']) && is_array($_POST['radiology_items'])
+      ? array_values(array_unique($_POST['radiology_items'])) : [];
+    if (count($selected) > 300) {
+      return $this->jsonResponse(['ok' => false, 'message' => 'Maksimal 300 lampiran radiologi.']);
+    }
+
+    $pdo = $this->db()->pdo();
+    $targetStmt = $pdo->prepare('SELECT no_rkm_medis FROM reg_periksa WHERE no_rawat = ? LIMIT 1');
+    $targetStmt->execute([$targetNoRawat]);
+    $target = $targetStmt->fetch(\PDO::FETCH_ASSOC);
+    if (!$target) return $this->jsonResponse(['ok' => false, 'message' => 'Registrasi tujuan tidak ditemukan.']);
+
+    $sourceStmt = $pdo->prepare(
+      "SELECT 1 FROM periksa_radiologi pr
+       INNER JOIN reg_periksa rp ON rp.no_rawat = pr.no_rawat
+       INNER JOIN hasil_radiologi hr ON hr.no_rawat = pr.no_rawat
+            AND hr.tgl_periksa = pr.tgl_periksa AND hr.jam = pr.jam
+       WHERE rp.no_rkm_medis = ? AND pr.no_rawat = ? AND pr.no_rawat <> ?
+         AND pr.tgl_periksa = ? AND pr.jam = ?
+         AND TRIM(REPLACE(hr.hasil, CHAR(160), '')) <> '' LIMIT 1"
+    );
+    $valid = [];
+    foreach ($selected as $encoded) {
+      $key = $this->_decodeRadiologyHistoryKey($encoded);
+      if (!$key) continue;
+      $sourceStmt->execute([
+        $target['no_rkm_medis'], $key['no_rawat'], $targetNoRawat,
+        $key['tgl_periksa'], $key['jam'],
+      ]);
+      if ($sourceStmt->fetchColumn()) $valid[] = $key;
+    }
+
+    try {
+      $pdo->beginTransaction();
+      $delete = $pdo->prepare('DELETE FROM mlite_vedika_radiology_attachment WHERE target_no_rawat = ?');
+      $delete->execute([$targetNoRawat]);
+      $insert = $pdo->prepare(
+        'INSERT INTO mlite_vedika_radiology_attachment
+         (target_no_rawat,source_no_rawat,source_tgl_periksa,source_jam,created_by,created_at)
+         VALUES (?,?,?,?,?,NOW())'
+      );
+      $username = (string) $this->core->getUserInfo('username', null, true);
+      foreach ($valid as $key) {
+        $insert->execute([
+          $targetNoRawat, $key['no_rawat'], $key['tgl_periksa'], $key['jam'], $username,
+        ]);
+      }
+      $pdo->commit();
+      return $this->jsonResponse([
+        'ok' => true,
+        'message' => count($valid) . ' riwayat radiologi disimpan sebagai lampiran klaim.',
+      ]);
+    } catch (\Throwable $e) {
+      if ($pdo->inTransaction()) $pdo->rollBack();
+      return $this->jsonResponse(['ok' => false, 'message' => 'Gagal menyimpan lampiran radiologi: ' . $e->getMessage()]);
+    }
+  }
+
+  /**
+   * Membaca data klinis radiologi sumber secara referensial untuk PDF klaim.
+   */
+  private function _getRadiologyAttachmentPdfData($targetNoRawat)
+  {
+    if (!$this->_radiologyAttachmentTableExists()) {
+      return ['actions' => [], 'results' => [], 'images' => []];
+    }
+    $pdo = $this->db()->pdo();
+
+    $actionStmt = $pdo->prepare(
+      "SELECT pr.*, CONCAT(COALESCE(jpr.nm_perawatan, pr.kd_jenis_prw),
+                ' [Lampiran riwayat ', a.source_no_rawat, ']') AS nm_perawatan,
+              COALESCE(d.nm_dokter, pr.kd_dokter) AS nm_dokter,
+              COALESCE(p.nama, pr.nip) AS nama,
+              a.source_no_rawat, 1 AS is_history_attachment
+         FROM mlite_vedika_radiology_attachment a
+         INNER JOIN periksa_radiologi pr ON pr.no_rawat = a.source_no_rawat
+              AND pr.tgl_periksa = a.source_tgl_periksa AND pr.jam = a.source_jam
+         LEFT JOIN jns_perawatan_radiologi jpr ON jpr.kd_jenis_prw = pr.kd_jenis_prw
+         LEFT JOIN dokter d ON d.kd_dokter = pr.kd_dokter
+         LEFT JOIN petugas p ON p.nip = pr.nip
+        WHERE a.target_no_rawat = ?
+        ORDER BY pr.tgl_periksa, pr.jam, pr.kd_jenis_prw"
+    );
+    $actionStmt->execute([$targetNoRawat]);
+
+    $resultStmt = $pdo->prepare(
+      "SELECT hr.*,
+              CONCAT('[LAMPIRAN RIWAYAT RADIOLOGI - Kunjungan ',
+                     a.source_no_rawat, ']', CHAR(10), hr.hasil) AS hasil,
+              a.source_no_rawat, 1 AS is_history_attachment
+         FROM mlite_vedika_radiology_attachment a
+         INNER JOIN hasil_radiologi hr ON hr.no_rawat = a.source_no_rawat
+              AND hr.tgl_periksa = a.source_tgl_periksa AND hr.jam = a.source_jam
+        WHERE a.target_no_rawat = ?
+        ORDER BY hr.tgl_periksa, hr.jam"
+    );
+    $resultStmt->execute([$targetNoRawat]);
+
+    $imageStmt = $pdo->prepare(
+      "SELECT gr.*, a.source_no_rawat, 1 AS is_history_attachment
+         FROM mlite_vedika_radiology_attachment a
+         INNER JOIN gambar_radiologi gr ON gr.no_rawat = a.source_no_rawat
+              AND gr.tgl_periksa = a.source_tgl_periksa AND gr.jam = a.source_jam
+        WHERE a.target_no_rawat = ?
+        ORDER BY gr.tgl_periksa, gr.jam, gr.lokasi_gambar"
+    );
+    $imageStmt->execute([$targetNoRawat]);
+
+    return [
+      'actions' => $actionStmt->fetchAll(\PDO::FETCH_ASSOC),
+      'results' => $resultStmt->fetchAll(\PDO::FETCH_ASSOC),
+      'images' => $imageStmt->fetchAll(\PDO::FETCH_ASSOC),
+    ];
+  }
+
+  private function _setRadiologyPdfTemplateData($targetNoRawat, array $ownActions)
+  {
+    $attachments = $this->_getRadiologyAttachmentPdfData($targetNoRawat);
+    $ownResults = $this->db('hasil_radiologi')->where('no_rawat', $targetNoRawat)->toArray();
+    $ownImages = $this->db('gambar_radiologi')->where('no_rawat', $targetNoRawat)->toArray();
+    $actions = array_merge($ownActions, $attachments['actions']);
+    $results = array_merge($ownResults, $attachments['results']);
+    $images = array_merge($ownImages, $attachments['images']);
+
+    $hasExpertise = false;
+    foreach ($results as $row) {
+      $text = html_entity_decode(strip_tags((string) ($row['hasil'] ?? '')), ENT_QUOTES, 'UTF-8');
+      $text = trim(str_replace("\xC2\xA0", ' ', $text));
+      if ($text !== '') {
+        $hasExpertise = true;
+        break;
+      }
+    }
+
+    $this->tpl->set('tindakan_radiologi', $actions);
+    $this->tpl->set('hasil_radiologi', $results);
+    $this->tpl->set('gambar_radiologi', $images);
+    $this->tpl->set('has_expertise_radiologi', $hasExpertise);
+  }
+
   public function getLabHistory($id)
   {
     $targetNoRawat = revertNoRawat($id);
@@ -10729,9 +11184,34 @@ class Admin extends AdminModule
    * Jika data diagnosis, prosedur, dan berkas sudah tersedia dari query daftar,
    * kirimkan ke method ini agar tidak melakukan query ulang per pasien.
    */
-  private function _getRequiredDocumentAlerts($noRawat, $noRkmMedis = '', $diagnosisRows = null, $procedureRows = null, $documentRows = null)
+  private function _getRequiredDocumentExclusions($noRawat)
   {
     $noRawat = trim((string) $noRawat);
+    $rawValue = (string) $this->settings->get('vedika.required_document_exclusions');
+    $exclusions = [];
+
+    if ($noRawat === '' || trim($rawValue) === '') return $exclusions;
+
+    foreach (preg_split('/\R/', $rawValue) as $line) {
+      $line = trim($line);
+      if ($line === '' || strpos($line, '|') === false) continue;
+
+      list($configuredNoRawat, $configuredCodes) = array_map('trim', explode('|', $line, 2));
+      if ($configuredNoRawat !== $noRawat) continue;
+
+      foreach (explode(',', $configuredCodes) as $code) {
+        $code = strtoupper(trim($code));
+        if ($code !== '') $exclusions[$code] = true;
+      }
+    }
+
+    return $exclusions;
+  }
+
+  private function _getRequiredDocumentAlerts($noRawat, $noRkmMedis = '', $diagnosisRows = null, $procedureRows = null, $documentRows = null, &$blockingAlerts = null)
+  {
+    $noRawat = trim((string) $noRawat);
+    $blockingAlerts = [];
     if ($noRawat === '') return [];
 
     $pdo = $this->db()->pdo();
@@ -10774,6 +11254,12 @@ class Admin extends AdminModule
     }
 
     $alerts = [];
+    $exclusions = $this->_getRequiredDocumentExclusions($noRawat);
+
+    $addBlockingAlert = function ($message) use (&$alerts, &$blockingAlerts) {
+      $alerts[] = $message;
+      $blockingAlerts[] = $message;
+    };
 
     // APS TTE memiliki bobot yang sama dengan berkas APS legacy. Tampilkan
     // peringatan bila APS dan rujukan sama-sama tercatat pada episode yang sama.
@@ -10793,14 +11279,23 @@ class Admin extends AdminModule
       $evidenceStmt->execute([$noRawat, $noRawat, $noRawat, $noRawat, $noRawat, $noRawat]);
       $evidence = $evidenceStmt->fetch(\PDO::FETCH_ASSOC) ?: [];
       if (!empty($evidence['has_aps']) && !empty($evidence['has_referral'])) {
-        $alerts[] = 'Warning: ditemukan APS dan rujukan pada pasien yang sama';
+        $addBlockingAlert('Warning: ditemukan APS dan rujukan pada pasien yang sama');
       }
     } catch (\Throwable $e) {
       // Struktur database lama belum memiliki salah satu tabel rujukan/APS.
     }
 
-    $needDocument = function ($code, $message) use (&$alerts, $documents) {
-      if (!isset($documents[strtoupper($code)])) $alerts[] = $message;
+    $needDocument = function ($code, $message) use (&$alerts, &$blockingAlerts, $documents, $exclusions) {
+      $code = strtoupper(trim((string) $code));
+      if (isset($documents[$code])) return;
+
+      if (isset($exclusions[$code])) {
+        $alerts[] = $message . ' - dikecualikan untuk kunjungan ini';
+        return;
+      }
+
+      $alerts[] = $message;
+      $blockingAlerts[] = $message;
     };
 
     // D64.9 -> wajib Lembar Transfusi (kode berkas 021), khusus rawat inap.
@@ -10815,43 +11310,43 @@ class Admin extends AdminModule
       }
     }
 
-    // Ventilator/intubasi tertentu -> wajib Cardex (kode berkas 041).
-    // Selain ICD-9 di prosedur_pasien, tindakan layanan ventilator juga
-    // menjadi pemicu karena beberapa instalasi mencatatnya sebagai tarif.
-    $needsCardex = false;
-    foreach (['96.05', '96.71', '96.70'] as $procedureCode) {
-      if (isset($procedures[$procedureCode])) {
-        $needsCardex = true;
-        break;
-      }
-    }
+    // Cardex (041) hanya wajib jika terdapat bukti intubasi DAN ventilasi.
+    // ICD-9 96.05 sendiri tidak cukup; harus disertai 96.70 atau 96.71.
+    // Tindakan layanan tetap diperhitungkan sebagai bukti ekuivalen agar
+    // episode yang dicatat melalui billing (bukan prosedur_pasien) tidak lolos.
+    $hasCardexIntubation = isset($procedures['96.05']);
+    $hasCardexVentilation = isset($procedures['96.70']) || isset($procedures['96.71']);
 
-    if (!$needsCardex) {
+    if (!$hasCardexIntubation || !$hasCardexVentilation) {
       $cardexServiceGroups = [
-        ['rawat_jl_dr',   ['IGD-11287', 'IGD-112122', 'IGD-112133', 'IGD-112136']],
-        ['rawat_jl_pr',   ['IGD-11287', 'IGD-112122', 'IGD-112133', 'IGD-112136']],
-        ['rawat_jl_drpr', ['IGD-11287', 'IGD-112122', 'IGD-112133', 'IGD-112136']],
-        ['rawat_inap_dr',   ['ISO-11740', 'ISO-11741']],
-        ['rawat_inap_pr',   ['ISO-11740', 'ISO-11741']],
-        ['rawat_inap_drpr', ['ISO-11740', 'ISO-11741']],
+        ['rawat_jl_dr',   ['IGD-11287'], ['IGD-112122', 'IGD-112133', 'IGD-112136']],
+        ['rawat_jl_pr',   ['IGD-11287'], ['IGD-112122', 'IGD-112133', 'IGD-112136']],
+        ['rawat_jl_drpr', ['IGD-11287'], ['IGD-112122', 'IGD-112133', 'IGD-112136']],
+        ['rawat_inap_dr',   [], ['ISO-11740', 'ISO-11741']],
+        ['rawat_inap_pr',   [], ['ISO-11740', 'ISO-11741']],
+        ['rawat_inap_drpr', [], ['ISO-11740', 'ISO-11741']],
       ];
 
-      // Satukan pengecekan menjadi satu query agar validasi daftar pasien
-      // tidak menambah enam round-trip database untuk setiap baris.
       $serviceQueries = [];
       $serviceParams = [];
-      foreach ($cardexServiceGroups as [$table, $serviceCodes]) {
-        $placeholders = implode(',', array_fill(0, count($serviceCodes), '?'));
-        $serviceQueries[] = "SELECT 1 FROM {$table} WHERE no_rawat = ? AND kd_jenis_prw IN ({$placeholders})";
-        $serviceParams[] = $noRawat;
-        foreach ($serviceCodes as $serviceCode) {
-          $serviceParams[] = $serviceCode;
+      foreach ($cardexServiceGroups as [$table, $intubationCodes, $ventilationCodes]) {
+        foreach ([['intubation', $intubationCodes], ['ventilation', $ventilationCodes]] as [$evidence, $serviceCodes]) {
+          if (!$serviceCodes) continue;
+          $placeholders = implode(',', array_fill(0, count($serviceCodes), '?'));
+          $serviceQueries[] = "SELECT '{$evidence}' AS evidence FROM {$table} WHERE no_rawat = ? AND kd_jenis_prw IN ({$placeholders})";
+          $serviceParams[] = $noRawat;
+          foreach ($serviceCodes as $serviceCode) $serviceParams[] = $serviceCode;
         }
       }
-      $serviceStmt = $pdo->prepare(implode(' UNION ALL ', $serviceQueries) . ' LIMIT 1');
+      $serviceStmt = $pdo->prepare(implode(' UNION ALL ', $serviceQueries));
       $serviceStmt->execute($serviceParams);
-      $needsCardex = (bool) $serviceStmt->fetchColumn();
+      foreach ($serviceStmt->fetchAll(\PDO::FETCH_COLUMN) as $evidence) {
+        if ($evidence === 'intubation') $hasCardexIntubation = true;
+        if ($evidence === 'ventilation') $hasCardexVentilation = true;
+      }
     }
+
+    $needsCardex = $hasCardexIntubation && $hasCardexVentilation;
 
     if ($needsCardex) {
       $needDocument('041', 'Cardex dibutuhkan');
@@ -10876,7 +11371,7 @@ class Admin extends AdminModule
         $sitb->execute([$noRkmMedis]);
         $hasSitb = (bool) $sitb->fetchColumn();
       }
-      if (!$hasSitb) $alerts[] = 'Input No SITB Pasien';
+      if (!$hasSitb) $addBlockingAlert('Input No SITB Pasien');
     }
 
     // Z37.0 -> SHK (022)
@@ -10898,6 +11393,12 @@ class Admin extends AdminModule
     //   $needDocument('023', 'Lengkapi Partograf');
     }
 
+    // P59.9 dengan tindakan fototerapi 99.83 -> wajib Bilinorm (039).
+    if (isset($diagnoses['P59.9']) && isset($procedures['99.83'])) {
+      $needDocument('039', 'Lengkapi Bilinorm');
+    }
+
+    $blockingAlerts = array_values(array_unique($blockingAlerts));
     return array_values(array_unique($alerts));
   }
 
@@ -10952,9 +11453,32 @@ class Admin extends AdminModule
 
   public function postSaveSettings()
   {
-    $_POST['vedika']['carabayar'] = implode(',', $_POST['vedika']['carabayar']);
-    foreach ($_POST['vedika'] as $key => $val) {
-      $this->settings('vedika', $key, $val);
+    $vedikaSettings = isset($_POST['vedika']) && is_array($_POST['vedika'])
+      ? $_POST['vedika']
+      : [];
+    $vedikaSettings['carabayar'] = isset($vedikaSettings['carabayar'])
+      ? implode(',', (array) $vedikaSettings['carabayar'])
+      : '';
+
+    foreach ($vedikaSettings as $key => $val) {
+      $key = trim((string) $key);
+      if ($key === '') continue;
+
+      $existingSetting = $this->db('mlite_settings')
+        ->where('module', 'vedika')
+        ->where('field', $key)
+        ->oneArray();
+
+      if ($existingSetting) {
+        $this->settings('vedika', $key, $val);
+        continue;
+      }
+
+      $this->db('mlite_settings')->save([
+        'module' => 'vedika',
+        'field' => $key,
+        'value' => $val
+      ]);
     }
     $this->notify('success', 'Pengaturan telah disimpan');
     redirect(url([ADMIN, 'vedika', 'settings']));
@@ -11671,10 +12195,15 @@ class Admin extends AdminModule
     }
     $diagnosa_pasien = $this->db('diagnosa_pasien')->join('penyakit', 'penyakit.kd_penyakit = diagnosa_pasien.kd_penyakit')->where('diagnosa_pasien.no_rawat', $rawNoRawat)->where('diagnosa_pasien.status', $status_lanjut)->asc('prioritas')->toArray();
     foreach ($diagnosa_pasien as &$diagnosa) {
-      $diagnosa['inacbg_auto_code'] = $this->_mapIMDiagnosisToInacbg(isset($diagnosa['kd_penyakit']) ? $diagnosa['kd_penyakit'] : '', $diagnosa);
+      $originalCode = isset($diagnosa['kd_penyakit']) ? strtoupper(trim((string) $diagnosa['kd_penyakit'])) : '';
+      $diagnosa['inacbg_auto_code'] = $this->_mapIMDiagnosisToInacbg($originalCode, $diagnosa);
       $diagnosa['valid_grouping'] = $this->_isDiagnosisUsableForCoding($diagnosa);
       $diagnosa['primary_allowed'] = !isset($diagnosa['accpdx']) || strtoupper((string) $diagnosa['accpdx']) !== 'N';
-      $diagnosa['im_only'] = isset($diagnosa['im']) && (string) $diagnosa['im'] === '1';
+      $diagnosa['idrg_only'] = isset($diagnosa['im'])
+        && (string) $diagnosa['im'] === '1'
+        && $diagnosa['inacbg_auto_code'] === '';
+      $diagnosa['im_only'] = $diagnosa['inacbg_auto_code'] !== ''
+        && $diagnosa['inacbg_auto_code'] !== $originalCode;
     }
     unset($diagnosa);
     echo $this->draw('ubah.diagnosa.validasi.html', [
@@ -11708,6 +12237,9 @@ class Admin extends AdminModule
     foreach ($items as &$item) {
       $item['inacbg_auto_code'] = $this->_mapIMDiagnosisToInacbg(isset($item['kode']) ? $item['kode'] : '', $item);
       $item['valid_for_coding'] = $this->_isDiagnosisUsableForCoding($item);
+      $item['idrg_only'] = isset($item['im'])
+        && (string) $item['im'] === '1'
+        && $item['inacbg_auto_code'] === '';
     }
     unset($item);
     return $this->jsonResponse(['ok' => true, 'items' => $items]);
@@ -11801,14 +12333,22 @@ class Admin extends AdminModule
     }
     if ((int) $target['prioritas'] === 1) {
       $stmt = $this->db()->pdo()->prepare(
-        "SELECT COUNT(*) AS total,
-                SUM(CASE WHEN COALESCE(p.accpdx, 'Y') <> 'N' AND p.validcode = '1' THEN 1 ELSE 0 END) AS primary_allowed
+        "SELECT d.kd_penyakit, p.validcode, p.accpdx
          FROM diagnosa_pasien d LEFT JOIN penyakit p ON p.kd_penyakit = d.kd_penyakit
          WHERE d.no_rawat = ? AND d.status = ? AND d.kd_penyakit <> ?"
       );
       $stmt->execute([$noRawat, $status, $kode]);
-      $remaining = $stmt->fetch(\PDO::FETCH_ASSOC);
-      if ((int) $remaining['total'] > 0 && (int) $remaining['primary_allowed'] === 0) {
+      $remaining = $stmt->fetchAll(\PDO::FETCH_ASSOC);
+      $hasPrimaryReplacement = false;
+      foreach ($remaining as $remainingDiagnosis) {
+        if ($this->_isDiagnosisUsableForCoding($remainingDiagnosis)
+            && (!isset($remainingDiagnosis['accpdx'])
+                || strtoupper((string) $remainingDiagnosis['accpdx']) !== 'N')) {
+          $hasPrimaryReplacement = true;
+          break;
+        }
+      }
+      if ($remaining && !$hasPrimaryReplacement) {
         return $this->jsonResponse(['ok' => false, 'message' => 'Tambahkan diagnosis utama pengganti sebelum menghapus diagnosis utama ini']);
       }
     }
@@ -12158,7 +12698,14 @@ class Admin extends AdminModule
    */
   private function _resolveInacbgDischargeStatus($noRawat, $statusLanjut, $regStatus = '')
   {
-    $noRawat = revertNoRawat($noRawat);
+    // Pemanggil dapat mengirim format database (2026/10/05/000384) maupun
+    // format URL compact (20261005000384). Jangan memanggil revertNoRawat()
+    // pada nilai yang sudah berformat database karena hasilnya menjadi rusak
+    // dan seluruh lookup resume/kamar jatuh ke status Lain-lain.
+    $noRawat = trim((string) $noRawat);
+    if (strpos($noRawat, '/') === false) {
+      $noRawat = revertNoRawat($noRawat);
+    }
     $exists = function ($table, $where) use ($noRawat) {
       $query = $this->db($table)->where('no_rawat', $noRawat);
       foreach ($where as $column => $value) $query->where($column, $value);
@@ -12208,12 +12755,16 @@ class Admin extends AdminModule
     $sitb = $this->db('sitb_pasien_norm')->where('sitb_pasien_norm.no_rkm_medis', $no_rkm_medis)->oneArray();
     $jk = $this->db('pasien')->where('pasien.no_rkm_medis', $no_rkm_medis)->oneArray();
     $pemeriksaan = $this->db('pemeriksaan_ralan')->where('no_rawat', $reg_periksa['no_rawat'])->limit(1)->desc('tgl_perawatan')->desc('jam_rawat')->toArray();
-    $reg_periksa['sistole'] = strtok($pemeriksaan[0]['tensi'], '/');
-    $reg_periksa['diastole'] = substr($pemeriksaan[0]['tensi'], strpos($pemeriksaan[0]['tensi'], '/') + 1);
+    $tensi = isset($pemeriksaan[0]['tensi']) ? trim((string) $pemeriksaan[0]['tensi']) : '';
+    $bagianTensi = explode('/', $tensi, 2);
+    $reg_periksa['sistole'] = isset($bagianTensi[0]) ? trim($bagianTensi[0]) : '';
+    $reg_periksa['diastole'] = isset($bagianTensi[1]) ? trim($bagianTensi[1]) : '';
     if($reg_periksa['status_lanjut'] == 'Ranap') {
       $pemeriksaan = $this->db('pemeriksaan_ranap')->where('no_rawat', $reg_periksa['no_rawat'])->limit(1)->desc('tgl_perawatan')->desc('jam_rawat')->toArray();
-      $reg_periksa['sistole'] = strtok($pemeriksaan[0]['tensi'], '/');
-      $reg_periksa['diastole'] = substr($pemeriksaan[0]['tensi'], strpos($pemeriksaan[0]['tensi'], '/') + 1);
+      $tensi = isset($pemeriksaan[0]['tensi']) ? trim((string) $pemeriksaan[0]['tensi']) : '';
+      $bagianTensi = explode('/', $tensi, 2);
+      $reg_periksa['sistole'] = isset($bagianTensi[0]) ? trim($bagianTensi[0]) : '';
+      $reg_periksa['diastole'] = isset($bagianTensi[1]) ? trim($bagianTensi[1]) : '';
     }
     // Dari halaman daftar, pertahankan SEP yang diklik. Ini penting ketika satu
     // no_rawat memiliki lebih dari satu SEP.
@@ -12424,14 +12975,14 @@ class Admin extends AdminModule
 
     /* Start biaya operasi */
     $biaya_operasi = $this->db('operasi')
-      ->select(['biaya_rawat' => 'SUM(biayaoperator1 + biayaoperator2 + biayaoperator3 + biayaasisten_operator1 + biayaasisten_operator2 + biayadokter_anak + biayaperawaat_resusitas + biayadokter_anestesi + biayaasisten_anestesi + biayabidan + biayaperawat_luar)'])
+      ->select(['biaya_rawat' => 'SUM(biayaoperator1 + biayaoperator2 + biayaoperator3 + biayaasisten_operator1 + biayaasisten_operator2 + biayadokter_anak + biayaperawaat_resusitas + biayadokter_anestesi + biayaasisten_anestesi + biayabidan + biayaperawat_luar + COALESCE(biayasarpras,0))'])
       ->where('no_rawat', revertNoRawat($no_rawat))
       ->where('status', 'Ralan')
       ->toArray();
 
     if($reg_periksa['status_lanjut'] == 'Ranap') {
       $biaya_operasi = $this->db('operasi')
-        ->select(['biaya_rawat' => 'SUM(biayaoperator1 + biayaoperator2 + biayaoperator3 + biayaasisten_operator1 + biayaasisten_operator2 + biayadokter_anak + biayaperawaat_resusitas + biayadokter_anestesi + biayaasisten_anestesi + biayabidan + biayaperawat_luar)'])
+        ->select(['biaya_rawat' => 'SUM(biayaoperator1 + biayaoperator2 + biayaoperator3 + biayaasisten_operator1 + biayaasisten_operator2 + biayadokter_anak + biayaperawaat_resusitas + biayadokter_anestesi + biayaasisten_anestesi + biayabidan + biayaperawat_luar + COALESCE(biayasarpras,0))'])
         ->where('no_rawat', revertNoRawat($no_rawat))
         ->where('status', 'Ranap')
         ->toArray();
@@ -13187,14 +13738,14 @@ class Admin extends AdminModule
 
     /* Start biaya operasi */
     $biaya_operasi = $this->db('operasi')
-      ->select(['biaya_rawat' => 'SUM(biayaoperator1 + biayaoperator2 + biayaoperator3 + biayaasisten_operator1 + biayaasisten_operator2 + biayadokter_anak + biayaperawaat_resusitas + biayadokter_anestesi + biayaasisten_anestesi + biayabidan + biayaperawat_luar)'])
+      ->select(['biaya_rawat' => 'SUM(biayaoperator1 + biayaoperator2 + biayaoperator3 + biayaasisten_operator1 + biayaasisten_operator2 + biayadokter_anak + biayaperawaat_resusitas + biayadokter_anestesi + biayaasisten_anestesi + biayabidan + biayaperawat_luar + COALESCE(biayasarpras,0))'])
       ->where('no_rawat', revertNoRawat($no_rawat))
       ->where('status', 'Ralan')
       ->toArray();
 
     if($reg_periksa['status_lanjut'] == 'Ranap') {
       $biaya_operasi = $this->db('operasi')
-        ->select(['biaya_rawat' => 'SUM(biayaoperator1 + biayaoperator2 + biayaoperator3 + biayaasisten_operator1 + biayaasisten_operator2 + biayadokter_anak + biayaperawaat_resusitas + biayadokter_anestesi + biayaasisten_anestesi + biayabidan + biayaperawat_luar)'])
+        ->select(['biaya_rawat' => 'SUM(biayaoperator1 + biayaoperator2 + biayaoperator3 + biayaasisten_operator1 + biayaasisten_operator2 + biayadokter_anak + biayaperawaat_resusitas + biayadokter_anestesi + biayaasisten_anestesi + biayabidan + biayaperawat_luar + COALESCE(biayasarpras,0))'])
         ->where('no_rawat', revertNoRawat($no_rawat))
         ->where('status', 'Ranap')
         ->toArray();
@@ -15222,6 +15773,22 @@ private function CekSITB($nomor_sep,$sitb){
 {
     $result = [];
 
+    // Pertahanan terakhir di batas integrasi E-Klaim. Jangan mengandalkan
+    // seluruh pemanggil sudah melakukan split IDRG/INACBG dengan benar.
+    // INACBG hanya boleh menerima maksimal satu angka setelah titik.
+    $diagnosa = $this->_normalizeInacbgDiagnosisList($diagnosa);
+    if ($diagnosa === '') {
+        return [
+            'ok' => false,
+            'error_at' => 'inacbg_diagnosa_set',
+            'response' => [
+                'metadata' => [
+                    'message' => 'Diagnosis INACBG kosong setelah normalisasi'
+                ]
+            ]
+        ];
+    }
+
     // 1. Set Diagnosa
     $msgDx = $this->Request(json_encode([
         'metadata' => ['method' => 'inacbg_diagnosa_set', 'nomor_sep' => $nomor_sep],
@@ -15436,7 +16003,9 @@ private function FinalisasiKlaim($nomor_sep) {
             throw new \RuntimeException('Nomor SEP kosong saat menyimpan status Data Center');
         }
 
-        $pdo = $this->db()->pdo();
+        // Worker Supervisor hidup lama; gunakan koneksi fresh supaya marker
+        // hasil kirim DC tidak gagal karena snapshot/transaksi koneksi lama.
+        $pdo = $this->_newVedikaMainPdo();
         $ownsTransaction = !$pdo->inTransaction();
         if ($ownsTransaction) $pdo->beginTransaction();
 
@@ -15480,17 +16049,29 @@ private function FinalisasiKlaim($nomor_sep) {
   private function KirimKlaimIndividualKeDC($nomor_sep, $forceResend = false)
     {
         // Idempotent: jangan kirim ulang jika sebelumnya sudah sukses terkirim.
-        $alreadySent = $this->db('inacbg_data_terkirim')
-            ->where('no_sep', $nomor_sep)
-            ->oneArray();
+        $sentCheck = $this->_newVedikaMainPdo()->prepare(
+            'SELECT 1 FROM inacbg_data_terkirim WHERE no_sep = ? LIMIT 1'
+        );
+        $sentCheck->execute([$nomor_sep]);
+        $alreadySent = (bool) $sentCheck->fetchColumn();
 
-        if (!$forceResend && !empty($alreadySent)) {
+        if (!$forceResend && $alreadySent) {
             // Sinkronkan data lama yang sudah ada di tabel legacy ke kolom baru.
             try {
                 $this->_markVedikaDcSent($nomor_sep);
             } catch (\Throwable $e) {
-                // Status remote sudah terkirim; kegagalan sinkron lokal tidak
-                // boleh memicu pengiriman ulang klaim ke Data Center.
+                return [
+                    'ok' => false,
+                    'skipped' => true,
+                    'response' => [
+                        'metadata' => [
+                            'code' => 200,
+                            'message' => 'Klaim sudah terkirim, tetapi marker lokal belum tersimpan'
+                        ],
+                        'local_save' => 'failed',
+                        'local_error' => $e->getMessage()
+                    ]
+                ];
             }
             return [
                 'ok' => true,
@@ -15527,7 +16108,8 @@ private function FinalisasiKlaim($nomor_sep) {
                 $this->_markVedikaDcSent($nomor_sep);
                 $response['local_save'] = 'saved';
             } catch (\Throwable $e) {
-                // DB error tidak menggagalkan response DC
+                // Respons DC sudah sukses, tetapi queue belum boleh selesai
+                // sampai marker lokal dapat diverifikasi tersimpan.
                 $response['local_save']  = 'failed';
                 $response['local_error'] = $e->getMessage();
             }
@@ -15542,8 +16124,12 @@ private function FinalisasiKlaim($nomor_sep) {
             ];
         }
 
+        // Queue hanya boleh menjadi done jika DC menerima klaim dan marker
+        // lokal juga tersimpan. Bila marker gagal, job tetap masuk mekanisme
+        // retry kirim_datacenter agar tidak menghasilkan status sukses semu.
         $success = isset($response['metadata']['code'])
-            && (int)$response['metadata']['code'] === 200;
+            && (int)$response['metadata']['code'] === 200
+            && (!isset($response['local_save']) || $response['local_save'] !== 'failed');
 
         return [
             'ok' => $success,
@@ -15683,8 +16269,10 @@ private function FinalIDRG($nomor_sep, $diagnosa, $procedure) {
     $this->core->addJS(url('assets/jscripts/bootstrap-datetimepicker.js'));
 
     // MODULE SCRIPTS
-    $this->core->addCSS(url([ADMIN, 'vedika', 'css']));
-    $this->core->addJS(url([ADMIN, 'vedika', 'javascript']), 'footer');
+    $cssVersion = @filemtime(BASE_DIR . '/plugins/vedika/css/admin/styles.css') ?: '1';
+    $jsVersion = @filemtime(BASE_DIR . '/plugins/vedika/js/admin/scripts.js') ?: '1';
+    $this->core->addCSS(url([ADMIN, 'vedika', 'css']) . '?v=' . $cssVersion);
+    $this->core->addJS(url([ADMIN, 'vedika', 'javascript']) . '?v=' . $jsVersion, 'footer');
   }
   
   public function anyRincian($no_rawat)
@@ -15990,6 +16578,14 @@ private function FinalIDRG($nomor_sep, $diagnosa, $procedure) {
             }
 
             $message = (string) $failure['message'];
+            // Detail rollback tetap disimpan di sik_log untuk audit teknis,
+            // tetapi tidak relevan bagi pengguna klinis/coder. Halaman cukup
+            // menampilkan pesan kegagalan yang berasal dari proses E-Klaim.
+            $message = preg_replace(
+                '/\s*\|\s*Rollback mlite_vedika:\s*\d+\s+baris dihapus\s*$/i',
+                '',
+                $message
+            );
             if (stripos($message, 'diagnosa kosong') !== false || stripos($message, 'diagnosis kosong') !== false) {
                 $specificMessage = $this->_onlyIMDiagnosisMessageForEpisode($noRawat);
                 if ($specificMessage !== null) {
@@ -15997,9 +16593,13 @@ private function FinalIDRG($nomor_sep, $diagnosa, $procedure) {
                 }
             }
 
+            $transient = $this->_isTransientGroupingMessage($message)
+                || stripos($message, 'Gangguan layanan E-Klaim sementara') !== false;
+
             return [
                 'last_step' => htmlspecialchars((string) $failure['last_step'], ENT_QUOTES, 'UTF-8'),
                 'message' => htmlspecialchars($message, ENT_QUOTES, 'UTF-8'),
+                'transient' => $transient,
                 'finished_at' => htmlspecialchars((string) $failure['finished_at'], ENT_QUOTES, 'UTF-8')
             ];
         } catch (\Throwable $e) {
@@ -16008,10 +16608,66 @@ private function FinalIDRG($nomor_sep, $diagnosa, $procedure) {
         }
     }
 
+    /**
+     * Memulihkan job dari versi worker lama yang salah menandai restart normal
+     * sebagai failed dan menghapus status mlite_vedika.
+     */
+    private function _recoverInterruptedGroupingJobs(\PDO $logPdo)
+    {
+        $message = 'Worker dihentikan saat job aktif; job dijadwalkan ulang';
+        $select = $logPdo->prepare(
+            "SELECT id, no_rawat, nosep, jenis, target_status, requested_by
+             FROM mlite_vedika_grouping_queue_log
+             WHERE status = 'failed' AND last_step = 'worker' AND message = ?"
+        );
+        $select->execute([$message]);
+        $jobs = $select->fetchAll(\PDO::FETCH_ASSOC);
+        if (!$jobs) {
+            return;
+        }
+
+        $mainPdo = $this->_newVedikaMainPdo();
+        $restoreStatus = $mainPdo->prepare(
+            "INSERT INTO mlite_vedika
+             (tanggal, no_rkm_medis, no_rawat, tgl_registrasi, nosep,
+              jenis, status, kd_poli, username)
+             SELECT CURDATE(), rp.no_rkm_medis, rp.no_rawat, rp.tgl_registrasi,
+                    ?, ?, ?, rp.kd_poli, ?
+             FROM reg_periksa rp
+             WHERE rp.no_rawat = ?
+               AND NOT EXISTS (
+                   SELECT 1 FROM mlite_vedika mv WHERE mv.nosep = ?
+               )"
+        );
+        $requeue = $logPdo->prepare(
+            "UPDATE mlite_vedika_grouping_queue_log
+             SET status = 'queued', attempts = GREATEST(attempts - 1, 0),
+                 message = 'Job dipulihkan setelah worker dihentikan',
+                 started_at = NULL, finished_at = NULL,
+                 heartbeat_at = DATE_ADD(NOW(), INTERVAL 3 SECOND)
+             WHERE id = ? AND status = 'failed' AND last_step = 'worker'
+               AND message = ?"
+        );
+
+        foreach ($jobs as $job) {
+            $restoreStatus->execute([
+                $job['nosep'],
+                $job['jenis'],
+                $job['target_status'],
+                $job['requested_by'],
+                $job['no_rawat'],
+                $job['nosep']
+            ]);
+            $requeue->execute([$job['id'], $message]);
+        }
+    }
+
     public function processGroupingQueueOnce($workerId)
     {
         $pdo = $this->_getVedikaLogPdo();
         $workerId = substr((string) $workerId, 0, 120);
+
+        $this->_recoverInterruptedGroupingJobs($pdo);
 
         // Pulihkan job lama hanya jika named lock pasien memang sudah bebas.
         // Dengan numprocs > 1, umur heartbeat saja tidak cukup: worker lain dapat
@@ -16032,34 +16688,17 @@ private function FinalIDRG($nomor_sep, $diagnosa, $procedure) {
                 continue;
             }
 
-            $isFinalFailure = (int) $staleJob['attempts'] >= 3;
             $recover = $pdo->prepare(
                 "UPDATE mlite_vedika_grouping_queue_log
-                 SET status = ?, last_step = CASE WHEN ? = 1 THEN 'worker' ELSE last_step END,
-                     message = ?, started_at = CASE WHEN ? = 1 THEN started_at ELSE NULL END,
-                     finished_at = CASE WHEN ? = 1 THEN NOW() ELSE NULL END,
-                     heartbeat_at = NOW()
+                 SET status = 'queued', attempts = GREATEST(attempts - 1, 0),
+                     last_step = 'worker',
+                     message = 'Mengulang pekerjaan setelah worker terhenti',
+                     started_at = NULL, finished_at = NULL,
+                     heartbeat_at = DATE_ADD(NOW(), INTERVAL 3 SECOND)
                  WHERE id = ? AND status = 'processing'
                    AND COALESCE(heartbeat_at, started_at) < DATE_SUB(NOW(), INTERVAL 15 MINUTE)"
             );
-            $recover->execute([
-                $isFinalFailure ? 'failed' : 'queued',
-                $isFinalFailure ? 1 : 0,
-                $isFinalFailure ? 'Worker grouping terhenti tiga kali' : 'Mengulang pekerjaan setelah worker terhenti',
-                $isFinalFailure ? 1 : 0,
-                $isFinalFailure ? 1 : 0,
-                $staleJob['id']
-            ]);
-
-            // Rollback hanya untuk job yang baru saja berhasil dipindahkan ke
-            // failed, bukan seluruh riwayat job failed pada setiap putaran worker.
-            if ($isFinalFailure && $recover->rowCount() === 1) {
-                $this->rollbackFailedGroupingStatus(
-                    $staleJob['no_rawat'],
-                    $staleJob['nosep'],
-                    $staleJob['target_status']
-                );
-            }
+            $recover->execute([$staleJob['id']]);
         }
 
         $dequeueLock = 'vedika_grouping_dequeue';
@@ -16109,12 +16748,16 @@ private function FinalIDRG($nomor_sep, $diagnosa, $procedure) {
             return ['status' => true, 'idle' => false, 'job_id' => (int) $job['id'], 'message' => 'Ditunda'];
         }
 
+        // Refresh hanya setelah job benar-benar diperoleh. Worker yang idle
+        // tidak perlu membuka ulang koneksi setiap siklus polling.
+        $this->_refreshVedikaMainConnection();
+
         // Queue dan status klaim berada pada koneksi/database berbeda. Worker
         // dapat melihat job beberapa saat sebelum transaksi mlite_vedika yang
         // membuat status Lengkap/Pengajuan selesai commit. Jangan jalankan
         // validasi pada kondisi itu karena rollback akan menghapus 0 baris dan
         // status utama kemudian tertinggal di halaman Lengkap.
-        $statusCheck = $this->db()->pdo()->prepare(
+        $statusCheck = $this->_newVedikaMainPdo()->prepare(
             'SELECT 1 FROM mlite_vedika
              WHERE no_rawat = ? AND nosep = ? AND status = ? LIMIT 1'
         );
@@ -16173,6 +16816,32 @@ private function FinalIDRG($nomor_sep, $diagnosa, $procedure) {
                 $codingValidation['diagnosis_message'],
                 $codingValidation['procedure_message']
             ])));
+
+            // Diagnosis kosong dapat merupakan jeda commit yang sangat singkat
+            // antara penyimpanan coding dan enqueue status. Coba baca ulang
+            // pada koneksi baru hingga tiga kali sebelum mengembalikan klaim ke
+            // Index. Error master coding lain tetap gagal segera.
+            $diagnosisNotVisible = stripos($message, 'Diagnosis belum diisi') !== false;
+            if ($diagnosisNotVisible && (int) $job['attempts'] < 3) {
+                $retryCoding = $pdo->prepare(
+                    "UPDATE mlite_vedika_grouping_queue_log
+                     SET status = 'queued', last_step = 'validasi_kode_master',
+                         message = 'Diagnosis belum terlihat, akan dibaca ulang',
+                         started_at = NULL,
+                         heartbeat_at = DATE_ADD(NOW(), INTERVAL 3 SECOND)
+                     WHERE id = ? AND status = 'processing'"
+                );
+                $retryCoding->execute([$job['id']]);
+                $this->_releasePDFQueueLock($patientLock);
+                return [
+                    'status' => false,
+                    'idle' => false,
+                    'job_id' => (int) $job['id'],
+                    'no_rawat' => $job['no_rawat'],
+                    'message' => 'Diagnosis belum terlihat; dijadwalkan baca ulang'
+                ];
+            }
+
             $this->_failBackgroundGrouping($job, 'Validasi koding: ' . $message, 'validasi_kode_master');
             $this->_releasePDFQueueLock($patientLock);
             return [
@@ -16229,24 +16898,42 @@ private function FinalIDRG($nomor_sep, $diagnosa, $procedure) {
             }
 
             if (!is_array($result) || empty($result['ok'])) {
-                $failureMessage = $this->_groupingFailureMessage($result);
+                $failureMessage = $this->_groupingFailureMessage($result, $job['nosep']);
                 $failureStep = is_array($result) && isset($result['last_step'])
                     ? $result['last_step']
                     : 'response';
 
-                // Hanya gangguan transport yang dicoba ulang. Penolakan bisnis
-                // E-Klaim (mis. E2016) langsung dikembalikan kepada coder.
-                if ($this->_isTransientGroupingMessage($failureMessage) && (int) $job['attempts'] < 3) {
+                // Deskripsi IDRG kadang belum tersedia pada respons pertama dan
+                // E-Klaim hanya mengembalikan "iDRG error ungroupable". Jangan
+                // rollback pada pesan sementara tersebut; ulangi proses sampai
+                // get_claim_data menyediakan alasan koding yang spesifik.
+                $retryDatacenter = (string) $failureStep === 'kirim_datacenter';
+                $pendingIdrgDescription = (string) $failureStep === 'grouper_idrg'
+                    && preg_match('/^iDRG error ungroupable$/i', trim((string) $failureMessage));
+                $retryLimit = $pendingIdrgDescription ? 5 : 3;
+                if (($pendingIdrgDescription || $retryDatacenter || $this->_isTransientGroupingMessage($failureMessage))
+                    && (int) $job['attempts'] < $retryLimit) {
+                    $retryDelay = $pendingIdrgDescription ? 3 : 10;
                     $retry = $pdo->prepare(
                         "UPDATE mlite_vedika_grouping_queue_log
                          SET status = 'queued', last_step = ?, message = ?,
                              started_at = NULL,
-                             heartbeat_at = DATE_ADD(NOW(), INTERVAL 10 SECOND)
+                             heartbeat_at = DATE_ADD(NOW(), INTERVAL " . $retryDelay . " SECOND)
                          WHERE id = ?"
                     );
                     $retry->execute([
                         substr((string) $failureStep, 0, 50),
-                        substr('Gangguan koneksi, akan dicoba lagi: ' . $failureMessage, 0, 65000),
+                        substr(
+                            ($pendingIdrgDescription
+                                ? 'Menunggu deskripsi IDRG dari E-Klaim; dijadwalkan ulang ('
+                                    . (int) $job['attempts'] . '/' . $retryLimit . ')'
+                                : (($retryDatacenter
+                                    ? 'Kirim Data Center belum berhasil, akan dicoba lagi: '
+                                    : 'Gangguan koneksi, akan dicoba lagi: ')
+                                  . $failureMessage)),
+                            0,
+                            65000
+                        ),
                         $job['id']
                     ]);
                     return [
@@ -16258,7 +16945,14 @@ private function FinalIDRG($nomor_sep, $diagnosa, $procedure) {
                     ];
                 }
 
-                $this->_failBackgroundGrouping($job, $failureMessage, $failureStep);
+                if ($this->_isTransientGroupingMessage($failureMessage)) {
+                    // Gangguan transport/protokol E-Klaim bukan kesalahan
+                    // koding pasien. Pertahankan status Lengkap/Pengajuan agar
+                    // klaim tidak kembali ke Index hanya karena service 5xx.
+                    $this->_deferTransientBackgroundGrouping($job, $failureMessage, $failureStep);
+                } else {
+                    $this->_failBackgroundGrouping($job, $failureMessage, $failureStep);
+                }
                 return [
                     'status' => false,
                     'idle' => false,
@@ -16287,8 +16981,14 @@ private function FinalIDRG($nomor_sep, $diagnosa, $procedure) {
                 ? 'eklaim_' . $this->lastGroupingRequestMethod
                 : 'worker';
             $transient = $this->_isTransientGroupingException($e);
-            if (!$transient || (int) $job['attempts'] >= 3) {
+            if (!$transient) {
                 $this->_failBackgroundGrouping($job, 'Worker gagal: ' . $e->getMessage(), $errorStep);
+            } elseif ((int) $job['attempts'] >= 3) {
+                $this->_deferTransientBackgroundGrouping(
+                    $job,
+                    $e->getMessage(),
+                    $errorStep
+                );
             } else {
                 $retry = $pdo->prepare(
                     "UPDATE mlite_vedika_grouping_queue_log
@@ -16428,7 +17128,7 @@ private function FinalIDRG($nomor_sep, $diagnosa, $procedure) {
             throw new \InvalidArgumentException('Identitas rollback grouping tidak valid');
         }
 
-        $mainPdo = $this->db()->pdo();
+        $mainPdo = $this->_newVedikaMainPdo();
         $delete = $mainPdo->prepare(
             'DELETE FROM mlite_vedika
              WHERE no_rawat = ? AND nosep = ? AND status = ?'
@@ -16483,10 +17183,65 @@ private function FinalIDRG($nomor_sep, $diagnosa, $procedure) {
         }
     }
 
-    private function _groupingFailureMessage($result)
+    /**
+     * Menunda job yang gagal karena layanan/transport E-Klaim tanpa mengubah
+     * status klaim utama. Gangguan HTTP 5xx, timeout, atau envelope yang tidak
+     * dapat didekripsi tidak boleh dianggap sebagai penolakan koding pasien.
+     * Attempt direset dan diberi jeda agar worker dapat mengirim ulang otomatis
+     * setelah layanan pulih tanpa melakukan hot-loop ke server yang bermasalah.
+     */
+    private function _deferTransientBackgroundGrouping(array $job, $message, $lastStep)
+    {
+        $message = trim((string) $message);
+        if ($message === '') {
+            $message = 'Layanan E-Klaim tidak memberikan respons yang valid';
+        }
+
+        $userMessage = substr(
+            'Gangguan layanan E-Klaim sementara: ' . $message
+            . ' | Status ' . (string) $job['target_status']
+            . ' dipertahankan; kirim ulang setelah layanan E-Klaim pulih',
+            0,
+            65000
+        );
+        $defer = $this->_getVedikaLogPdo()->prepare(
+            "UPDATE mlite_vedika_grouping_queue_log
+             SET status = 'queued', attempts = 0, last_step = ?, message = ?,
+                 started_at = NULL, finished_at = NULL,
+                 heartbeat_at = DATE_ADD(NOW(), INTERVAL 5 MINUTE)
+             WHERE id = ? AND status = 'processing'"
+        );
+        $defer->execute([
+            substr((string) $lastStep, 0, 50),
+            $userMessage,
+            $job['id']
+        ]);
+    }
+
+    private function _groupingFailureMessage($result, $nosep = '')
     {
         if (!is_array($result)) {
             return 'Respons proses grouping tidak valid';
+        }
+
+        // Untuk kegagalan IDRG, deskripsi klinis/koding jauh lebih berguna
+        // daripada metadata umum seperti "iDRG error ungroupable". Beberapa
+        // versi E-Klaim hanya menaruh deskripsi tersebut di get_claim_data.
+        if (($result['last_step'] ?? '') === 'grouper_idrg') {
+            $description = $this->_findIDRGDescription($result);
+            if ($description === '' && trim((string) $nosep) !== '') {
+                try {
+                    $claim = $this->Request(json_encode([
+                        'metadata' => ['method' => 'get_claim_data'],
+                        'data' => ['nomor_sep' => trim((string) $nosep)]
+                    ]));
+                    $description = $this->_findIDRGDescription($claim);
+                } catch (\Throwable $e) {
+                    // Pembacaan deskripsi hanya pengayaan pesan. Kegagalan
+                    // lookup tidak boleh menutupi error grouping aslinya.
+                }
+            }
+            if ($description !== '') return $description;
         }
 
         $messages = [];
@@ -16498,6 +17253,30 @@ private function FinalIDRG($nomor_sep, $diagnosa, $procedure) {
 
         return 'Data koding tidak lolos pada tahap '
             . (isset($result['last_step']) ? $result['last_step'] : 'grouping');
+    }
+
+    /**
+     * Mencari deskripsi hasil IDRG pada berbagai bentuk envelope E-Klaim.
+     */
+    private function _findIDRGDescription($value)
+    {
+        if (!is_array($value)) return '';
+
+        if (isset($value['response_idrg']) && is_array($value['response_idrg'])) {
+            foreach (['description', 'drg_description'] as $field) {
+                $description = isset($value['response_idrg'][$field])
+                    ? trim((string) $value['response_idrg'][$field])
+                    : '';
+                if ($description !== '') return $description;
+            }
+        }
+
+        foreach ($value as $child) {
+            if (!is_array($child)) continue;
+            $description = $this->_findIDRGDescription($child);
+            if ($description !== '') return $description;
+        }
+        return '';
     }
 
     private function _collectEKlaimErrors($value, array &$messages)
@@ -16832,28 +17611,26 @@ private function FinalIDRG($nomor_sep, $diagnosa, $procedure) {
             ];
         }
     
-        // Ambil daftar IM dari DB
-        $imCodes = array_column(
-            $this->db('penyakit')
-                 ->where('im', '1')
-                 ->toArray(),
-            'kd_penyakit'
-        );
-    
         $idrg   = [];
         $inacbg = [];
         $imOnly = [];
     
         foreach ($codes as $code) {
-            if (in_array($code, $imCodes, true)) {
-                $idrg[] = $code;
-                $imOnly[] = $code;
-                $inacbgCode = $this->_mapIMDiagnosisToInacbg($code, ['im' => '1']);
-                if ($inacbgCode !== '') $inacbg[] = $inacbgCode;
+            $code = strtoupper(trim((string) $code));
+            if ($code === '') continue;
+
+            // IDRG selalu menerima kode diagnosis lengkap.
+            $idrg[] = $code;
+
+            // INACBG hanya menerima ICD-10 dengan maksimal satu angka setelah
+            // titik. Kode nasional/IM yang lebih rinci otomatis dipotong ke
+            // parent ICD-10, misalnya M67.40 dan M67.46 menjadi M67.4.
+            $inacbgCode = $this->_mapIMDiagnosisToInacbg($code);
+            if ($inacbgCode !== '') {
+                $inacbg[] = $inacbgCode;
+                if ($inacbgCode !== $code) $imOnly[] = $code;
             } else {
-                // Non IM → keduanya
-                $idrg[]   = $code;
-                $inacbg[] = $code;
+                $imOnly[] = $code;
             }
         }
     
@@ -16866,36 +17643,98 @@ private function FinalIDRG($nomor_sep, $diagnosa, $procedure) {
 
     private function _mapIMDiagnosisToInacbg($code, array $row = [])
     {
-        static $cache = [];
+        static $masterCache = [];
+
         $code = strtoupper(trim((string) $code));
-        if ($code === '' || !preg_match('/^([A-Z][0-9]{2})\.([0-9])([0-9])$/', $code, $match)) return '';
-        if (array_key_exists($code, $cache)) return $cache[$code];
-        $isIM = isset($row['im']) ? (string) $row['im'] === '1' : false;
+        if ($code === '') return '';
+
+        // Flag IM pada master penyakit adalah sumber kebenaran. splitDiagnosaIM
+        // hanya menerima string kode, sehingga master harus dibaca di sini agar
+        // kode IM satu desimal seperti N40.0 tidak ikut terkirim ke INACBG.
         if (!array_key_exists('im', $row)) {
-            $child = $this->db('penyakit')->where('kd_penyakit', $code)->oneArray();
-            $isIM = $child && isset($child['im']) && (string) $child['im'] === '1';
+            if (!array_key_exists($code, $masterCache)) {
+                $masterCache[$code] = $this->db('penyakit')
+                    ->where('kd_penyakit', $code)
+                    ->oneArray() ?: [];
+            }
+            $row = array_merge($masterCache[$code], $row);
         }
-        if (!$isIM) return $cache[$code] = '';
-        $parentCode = $match[1] . '.' . $match[2];
-        $parent = $this->db('penyakit')->where('kd_penyakit', $parentCode)->oneArray();
-        if (!$parent || !isset($parent['validcode']) || trim((string) $parent['validcode']) !== '0') return $cache[$code] = '';
-        return $cache[$code] = $parentCode;
+        $isIM = isset($row['im']) && trim((string) $row['im']) === '1';
+
+        // Keluarga F03.0-F03.4 merupakan detail IM pada instalasi E-Klaim.
+        // Berbeda dari aturan umum satu digit desimal, INACBG hanya menyediakan
+        // parent F03 (Unspecified dementia).
+        if (preg_match('/^F03\.[0-4]$/', $code)) {
+            return 'F03';
+        }
+
+        // R11.9 adalah kode rinci yang valid untuk IDRG, sedangkan grouper
+        // INACBG hanya menerima parent R11. Parent tersebut tidak menjadi kode
+        // input diagnosis karena master penyakit menandainya validcode=0.
+        if ($code === 'R11.9') {
+            return 'R11';
+        }
+
+        // Kode IM murni dengan format ICD standar hanya berlaku untuk IDRG.
+        // Jangan meneruskannya ke INACBG kecuali memiliki mapping eksplisit di
+        // atas. Contoh aktual: N40.0 valid di IDRG tetapi invalid di INACBG.
+        if ($isIM && preg_match('/^[A-Z][0-9]{2}(?:\.[0-9])?$/', $code)) {
+            return '';
+        }
+
+        // ICD-10 tiga karakter dan kode dengan tepat satu angka desimal sudah
+        // sesuai format INACBG.
+        if (preg_match('/^[A-Z][0-9]{2}(?:\.[0-9])?$/', $code)) {
+            return $code;
+        }
+
+        // Semua ekstensi dua digit atau lebih setelah titik adalah detail
+        // IDRG/IM. INACBG memakai parent dengan satu angka desimal.
+        if (preg_match('/^([A-Z][0-9]{2})\.([0-9])[0-9]+$/', $code, $match)) {
+            return $match[1] . '.' . $match[2];
+        }
+
+        return '';
+    }
+
+    /**
+     * Menormalisasi daftar diagnosis tepat sebelum dikirim ke INACBG.
+     *
+     * IDRG tetap memakai kode lengkap, sedangkan INACBG menerima parent ICD-10
+     * dengan maksimal satu angka desimal. Urutan diagnosis dipertahankan dan
+     * hasil duplikat dibuang tanpa mengubah diagnosis utama.
+     */
+    private function _normalizeInacbgDiagnosisList($diagnosa)
+    {
+        $normalized = [];
+        foreach (explode('#', (string) $diagnosa) as $code) {
+            $mapped = $this->_mapIMDiagnosisToInacbg($code);
+            if ($mapped !== '' && !in_array($mapped, $normalized, true)) {
+                $normalized[] = $mapped;
+            }
+        }
+        return implode('#', $normalized);
     }
 
     private function _isDiagnosisUsableForCoding(array $row)
     {
         $code = isset($row['kd_penyakit']) ? $row['kd_penyakit'] : (isset($row['kode']) ? $row['kode'] : '');
-        return (isset($row['validcode']) && trim((string) $row['validcode']) === '1')
-            || $this->_mapIMDiagnosisToInacbg($code, $row) !== '';
+        // validcode adalah otoritas master untuk kode yang boleh dipilih pada
+        // diagnosis pasien. Kode IM murni seperti KG46 tetap valid untuk IDRG
+        // meskipun tidak mempunyai padanan INACBG; kode itu tidak diteruskan
+        // oleh splitDiagnosaIM(). Parent validcode=0 tetap tidak dapat dipilih.
+        $isIM = isset($row['im']) && trim((string) $row['im']) === '1';
+        return isset($row['validcode'])
+            && trim((string) $row['validcode']) === '1'
+            && ($isIM || $this->_mapIMDiagnosisToInacbg($code, $row) !== '');
     }
 
     private function _onlyIMDiagnosisMessage($codes)
     {
         $list = array_values(array_filter(array_map('trim', explode('#', (string) $codes))));
         $label = count($list) ? ' (' . implode(', ', $list) . ')' : '';
-        return 'Diagnosis INACBG kosong: seluruh diagnosis yang dipilih adalah kode IM' . $label
-            . '. Kode IM hanya berlaku untuk grouping IDRG dan tidak dikirim ke INACBG. '
-            . 'Tambahkan minimal satu diagnosis non-IM yang sesuai dengan dokumentasi klinis, lalu kirim ulang.';
+        return 'Diagnosis INACBG kosong: format diagnosis tidak dapat dinormalisasi' . $label
+            . '. INACBG hanya menerima ICD-10 dengan maksimal satu angka setelah titik.';
     }
 
     private function _onlyIMDiagnosisMessageForEpisode($noRawat)
@@ -16911,7 +17750,6 @@ private function FinalIDRG($nomor_sep, $diagnosa, $procedure) {
         if (!$rows) return null;
         $codes = [];
         foreach ($rows as $row) {
-            if (!isset($row['im']) || (string) $row['im'] !== '1') return null;
             if ($this->_mapIMDiagnosisToInacbg(isset($row['kd_penyakit']) ? $row['kd_penyakit'] : '', $row) !== '') return null;
             $codes[] = $row['kd_penyakit'];
         }
@@ -16922,7 +17760,6 @@ private function FinalIDRG($nomor_sep, $diagnosa, $procedure) {
     {
         if (!$rows) return false;
         foreach ($rows as $row) {
-            if (!isset($row['im']) || (string) $row['im'] !== '1') return false;
             $code = isset($row['kd_penyakit']) ? $row['kd_penyakit'] : (isset($row['kode']) ? $row['kode'] : '');
             if ($this->_mapIMDiagnosisToInacbg($code, $row) !== '') return false;
         }
@@ -16936,7 +17773,7 @@ private function FinalIDRG($nomor_sep, $diagnosa, $procedure) {
         $invalidDiagnosis = [];
         $invalidProcedure = [];
         $hasPrimaryDiagnosis = false;
-        $allDiagnosesIM = !empty($diagnoses);
+        $hasInacbgDiagnosis = false;
 
         if (!$diagnoses) {
             $diagnosisIssues[] = 'Diagnosis belum diisi';
@@ -16953,7 +17790,7 @@ private function FinalIDRG($nomor_sep, $diagnosa, $procedure) {
                 }
             }
             if (!$valid && $code !== '') $invalidDiagnosis[] = $code;
-            if (!isset($row['im']) || (string) $row['im'] !== '1') $allDiagnosesIM = false;
+            if ($this->_mapIMDiagnosisToInacbg($code, $row) !== '') $hasInacbgDiagnosis = true;
         }
 
         if ($diagnoses && !$hasPrimaryDiagnosis) {
@@ -16962,8 +17799,8 @@ private function FinalIDRG($nomor_sep, $diagnosa, $procedure) {
         if ($invalidDiagnosis) {
             $diagnosisIssues[] = 'ICD tidak sesuai: ' . implode(', ', array_unique($invalidDiagnosis));
         }
-        if ($allDiagnosesIM) {
-            $diagnosisIssues[] = 'Semua diagnosis adalah kode IM; tambahkan diagnosis non-IM untuk INACBG';
+        if ($diagnoses && !$hasInacbgDiagnosis) {
+            $diagnosisIssues[] = 'Tidak ada diagnosis dengan format ICD-10 yang dapat dikirim ke INACBG';
         }
 
         foreach ($procedures as $row) {
@@ -17833,7 +18670,8 @@ private function FinalIDRG($nomor_sep, $diagnosa, $procedure) {
       $noRkmMedis = $regPeriksa && isset($regPeriksa['no_rkm_medis'])
         ? $regPeriksa['no_rkm_medis']
         : '';
-      $requiredDocumentAlerts = $this->_getRequiredDocumentAlerts($no_rawat, $noRkmMedis, $diagnosa, $prosedur);
+      $blockingDocumentAlerts = [];
+      $requiredDocumentAlerts = $this->_getRequiredDocumentAlerts($no_rawat, $noRkmMedis, $diagnosa, $prosedur, null, $blockingDocumentAlerts);
       $kelasRawatValidation = $status_lanjut === 'Ranap'
         ? $this->_getKelasRawatValidation($no_rawat)
         : ['mismatch' => false, 'alert' => ''];
@@ -17850,7 +18688,7 @@ private function FinalIDRG($nomor_sep, $diagnosa, $procedure) {
         'prosedur' => $hasilProsedur,
         'validation' => [
           'blocked' => !$codingValidation['ok']
-            || !empty($requiredDocumentAlerts)
+            || !empty($blockingDocumentAlerts)
             || $kelasRawatValidation['mismatch'],
           'kelas_rawat_mismatch' => $kelasRawatValidation['mismatch'],
           'kelas_rawat_message' => $kelasRawatValidation['alert'],
@@ -17914,6 +18752,7 @@ private function FinalIDRG($nomor_sep, $diagnosa, $procedure) {
   public function postSaveTindakanRalan()
   {
     $noRawat = revertNoRawat((string)($_POST['no_rawat'] ?? '')); $provider=(string)($_POST['provider']??'');
+    \Systems\Lib\BillingGuard::enforceOpen($noRawat);
     $items=json_decode((string)($_POST['items']??'[]'),true); $allowed=['rawat_jl_dr','rawat_jl_pr','rawat_jl_drpr'];
     if($noRawat===''||!in_array($provider,$allowed,true)||!is_array($items)||!$items){http_response_code(422);echo json_encode(['ok'=>false,'message'=>'Data tindakan belum lengkap.']);exit();}
     $date=(string)($_POST['tgl_perawatan']??date('Y-m-d'));$time=(string)($_POST['jam_rawat']??date('H:i:s'));$dokterInput=(string)($_POST['kd_dokter']??'');$nipInput=(string)($_POST['nip']??'');$d=$this->db('dokter')->where('kd_dokter',$dokterInput)->oneArray();if(!$d)$d=$this->db('dokter')->where('nm_dokter',$dokterInput)->oneArray();$p=$this->db('petugas')->where('nip',$nipInput)->oneArray();if(!$p)$p=$this->db('petugas')->where('nama',$nipInput)->oneArray();$dokterInput=$d['kd_dokter']??$dokterInput;$nipInput=$p['nip']??$nipInput;
@@ -17975,6 +18814,7 @@ private function FinalIDRG($nomor_sep, $diagnosa, $procedure) {
     // Riwayat tindakan returns the database format (with slashes), while the
     // modal trigger uses the compact URL format. Accept both representations.
     $normalizedNoRawat = strpos($postedNoRawat, '/') !== false ? $postedNoRawat : revertNoRawat($postedNoRawat);
+    \Systems\Lib\BillingGuard::enforceOpen($normalizedNoRawat);
     $params = [':no_rawat'=>$normalizedNoRawat,':kd_jenis_prw'=>(string)($_POST['kd_jenis_prw']??''),':tgl_perawatan'=>(string)($_POST['tgl_perawatan']??''),':jam_rawat'=>(string)($_POST['jam_rawat']??'')];
     $isDoctorNurse = in_array($table, ['rawat_jl_drpr','rawat_inap_drpr'], true);
     if (substr($table, -3) === '_dr' || $isDoctorNurse) { $where[]='kd_dokter=:kd_dokter'; $params[':kd_dokter']=(string)($_POST['kd_dokter']??''); }
@@ -17987,6 +18827,7 @@ private function FinalIDRG($nomor_sep, $diagnosa, $procedure) {
   public function postSaveTindakanRanap()
   {
     $noRawat = revertNoRawat((string)($_POST['no_rawat'] ?? ''));
+    \Systems\Lib\BillingGuard::enforceOpen($noRawat);
     $provider = (string)($_POST['provider'] ?? '');
     $items = json_decode((string)($_POST['items'] ?? '[]'), true);
     $allowed = ['rawat_inap_dr','rawat_inap_pr','rawat_inap_drpr'];
